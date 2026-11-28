@@ -280,6 +280,11 @@
       "date": "2026-11-24",
       "stars": 4570,
       "forks": 493
+    },
+    {
+      "date": "2026-11-28",
+      "stars": 4573,
+      "forks": 494
     }
   ],
   "trendingHistory": [
@@ -315,15 +320,15 @@
   "license": null,
   "language": "Python",
   "topics": [],
-  "stars": 4570,
-  "forks": 493,
+  "stars": 4573,
+  "forks": 494,
   "watchers": 29,
   "openIssues": 8,
   "createdAt": "2026-04-02T20:44:58Z",
-  "pushedAt": "2026-04-03T21:11:51Z",
+  "pushedAt": "2026-11-25T18:48:41Z",
   "defaultBranch": "main",
   "archived": false,
-  "updatedAt": "2026-11-24T14:03:14.387Z",
+  "updatedAt": "2026-11-28T17:02:59.819Z",
   "languages": {
     "Python": 18300
   },
@@ -332,12 +337,12 @@
       "login": "kevinrgu",
       "url": "https://github.com/kevinrgu",
       "avatarUrl": "https://avatars.githubusercontent.com/u/91836685?v=4",
-      "contributions": 2
+      "contributions": 3
     }
   ],
-  "commitCount": 2,
-  "readmeExcerpt": "<p align=\"center\">\n  <a href=\"https://www.thirdlayer.inc\">\n    <img src=\"https://www.thirdlayer.inc/thirdlayer-logo.svg\" alt=\"thirdlayer\" width=\"200\">\n  </a>\n</p>\n\n<blockquote>\n<p>We're launching a product around self-configuring agents soon. <a href=\"https://form.typeform.com/to/ZQbnbO09\">Sign up here.</a><br>We're hiring engineers. If this work interests you, reach out to <a href=\"mailto:hello@thirdlayer.inc\">hello@thirdlayer.inc</a> with your Github link.</p>\n</blockquote>\n\n# AutoAgent\n\n> Like autoresearch but for agent engineering. Give an AI agent a task, let it build and iterate on an agent harness autonomously overnight. It modifies the system prompt, tools, agent configuration, and orchestration, runs the benchmark, checks the score, keeps or discards the change, and repeats.\n\n\n\nThe core idea is the same: you're not touching the harness Python files like you normally would as an engineer. Instead, you program `program.md`, the Markdown file that provides context to the meta-agent and defines the agent-engineering loop.\n\n## How it works\n\nThe repo has a few files and directories that matter:\n\n- **`agent.py`** -- the entire harness under test in a single file. It contains\n  config, tool definitions, agent registry, routing/orchestration, and the\n  Harbor adapter boundary. The adapter section is explicitly marked as fixed;\n  the rest is the primary edit surface for the meta-agent.\n- **`program.md`** -- instructions for the meta-agent + the directive (what\n  kind of agent to build). **This file is edited by the human**.\n- **`tasks/`** -- evaluation tasks in\n  [harbor](https://github.com/laude-institute/harbor) format. In a clean\n  baseline branch, benchmark payloads may be omitted and added in\n  benchmark-specific branches.\n- **`.agent/`** -- optional workspace artifacts for reusable instructions,\n  notes, prompts, or skills.\n\nThe metric is total **score** produced by the benchmark's task test suites. The\nmeta-agent hill-climbs on this score.\n\n## Quick start\n\n**Requirements:** Docker, Python 3.10+, [uv](https://docs.astral.sh/uv/), and\nwhatever model-provider credentials your current `agent.py` harness requires.\n\n```bash\n# 1. Install uv (if you don't have it)\ncurl -LsSf https://astral.sh/uv/install.sh | sh\n\n# 2. Install dependencies\nuv sync\n\n# 3. Set up the environment variables required by your current agent/runtime\n# Example:\ncat > .env << 'EOF'\nOPENAI_API_KEY=...\nEOF\n\n# 4. Build base image\ndocker build -f Dockerfile.base -t autoagent-base .\n\n# 5. Add tasks to tasks/ (see Task format section below)\n\n# 6. Run a single benchmark task\nrm -rf jobs; mkdir -p jobs && uv run harbor run -p tasks/ --task-name \"<task-name>\" -l 1 -n 1 --agent-import-path agent:AutoAgent -o jobs --job-name latest > run.log 2>&1\n\n# 7. Run all tasks in parallel (-n = concurrency, default 4)\nrm -rf jobs; mkdir -p jobs && uv run harbor run -p tasks/ -n 100 --agent-import-path agent:AutoAgent -o jobs --job-name latest > run.log 2>&1\n```\n\n## Running the meta-agent\n\nPoint your coding agent at the repo and prompt:\n\n```\nRead program.md and let's kick off a new experiment!\n```\n\nThe meta-agent will read the directive, inspect the current harness, run the\nbenchmark, diagnose failures, modify `agent.py`, and iterate.\n\n## Project structure\n\n```text\nagent.py                       -- single-file harness under test\n  editable harness section     -- prompt, registries, tools, routing\n  fixed adapter section        -- Harbor integration + trajectory serialization\nprogram.md                     -- meta-agent instructions + directive\nDockerfile.base                -- base image\n.agent/                        -- optional agent workspace artifacts\ntasks/                         -- benchmark tasks, typically added in benchmark-specific branches\njobs/                          -- Harbor job outputs\nresults.tsv                    -- experiment log (created by meta-agent, gitignored)\nrun.log                        -- latest run output\n```\n\n## Task format\n\nThe repo ships without tasks. Add your own to `tasks/` following [Harbor's task format](https://harborframework.com/docs/tasks):\n\n```text\ntasks/my-task/\n  task.toml           -- config (timeouts, metadata)\n  instruction.md      -- prompt sent to the agent\n  tests/\n    test.sh           -- entry point, writes /logs/reward.txt\n    test.py           -- verification (deterministic or LLM-as-judge)\n  environment/\n    Dockerfile        -- task container (FROM autoagent-base)\n  files/              -- reference files mounted into container\n```\n\nTests write a score (0.0-1.0) to the verifier logs. The meta-agent hill-climbs\non this. See the [Harbor docs](https://harborframework.com/docs) for full details on writing and porting tasks.\n\n## Design choices\n\n- **Program the meta-agent, not the harness directly.** The human steers the\n  loop through `program.md`, while the meta-agent edits `agent.py`.\n- **Single-file, registry-driven harness.** The implementation lives in one\n  file for simplicity, but agent and tool registration stay structured so the\n  harness can still evolve cleanly.\n- **Docker isolation.** The agent runs in a container. It can't damage the host.\n- **Score-driven.** Every experiment produces a numeric score. Keep if better,\n  discard if not. Same loop as autoresearch.\n- **Harbor-compatible tasks.** Tasks use the same format as harbor benchmarks,\n  so the same harness can be evaluated on different datasets.\n\n## Cleanup\n\nDocker images and containers accumulate across runs. Clean up regularly:\n\n```bash\n# Harbor's cached task images + task cache\nuv run harbor cache clean -f\n\n# Full Docker nuke (all unused images, build cache, etc.)\ndocker system prune -a -f\n\n# Lighter: just dead containers\ndocker container prune -f\n```\n\nIf Docker becomes unresponsive (for example after many concurrent runs), restart\nDocker Desktop:\n\n```bash\nkillall Docker && open -a Docker\n```\n\n## Improving performance with skills\n\nYou can equip the agent with [Agent Skills for Context Engineering](https://github.com/muratcankoylan/Agent-Skills-for-Context-Engineering) and [context7](https://github.com/upstash/context7) skills to improve performance.\n\n## License\n\nMIT\n\n",
-  "readmeHtml": "<div id=\"readme\" class=\"md\" data-path=\"README.md\"><article class=\"markdown-body entry-content container-lg\" itemprop=\"text\"><p align=\"center\" dir=\"auto\">\n  <a href=\"https://www.thirdlayer.inc\" rel=\"nofollow\">\n    <img src=\"https://camo.githubusercontent.com/e2277c1c1123222ff85bb68398be22864ed82f749283cb43d872f1c57c6729b1/68747470733a2f2f7777772e74686972646c617965722e696e632f74686972646c617965722d6c6f676f2e737667\" alt=\"thirdlayer\" width=\"200\" data-canonical-src=\"https://www.thirdlayer.inc/thirdlayer-logo.svg\" style=\"max-width: 100%;\">\n  </a>\n</p>\n<blockquote>\n<p dir=\"auto\">We're launching a product around self-configuring agents soon. <a href=\"https://form.typeform.com/to/ZQbnbO09\" rel=\"nofollow\">Sign up here.</a><br>We're hiring engineers. If this work interests you, reach out to <a href=\"mailto:hello@thirdlayer.inc\">hello@thirdlayer.inc</a> with your Github link.</p>\n</blockquote>\n<div class=\"markdown-heading\" dir=\"auto\"><h1 class=\"heading-element\" dir=\"auto\">AutoAgent</h1></div>\n<blockquote>\n<p dir=\"auto\">Like autoresearch but for agent engineering. Give an AI agent a task, let it build and iterate on an agent harness autonomously overnight. It modifies the system prompt, tools, agent configuration, and orchestration, runs the benchmark, checks the score, keeps or discards the change, and repeats.</p>\n</blockquote>\n<p dir=\"auto\"><a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://github.com/thirdlayerinc/autoagent/blob/main/progress.png\"><img src=\"https://raw.githubusercontent.com/thirdlayerinc/autoagent/main/progress.png\" alt=\"teaser\" style=\"max-width: 100%;\"></a></p>\n<p dir=\"auto\">The core idea is the same: you're not touching the harness Python files like you normally would as an engineer. Instead, you program <code>program.md</code>, the Markdown file that provides context to the meta-agent and defines the agent-engineering loop.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">How it works</h2></div>\n<p dir=\"auto\">The repo has a few files and directories that matter:</p>\n<ul dir=\"auto\">\n<li><strong><code>agent.py</code></strong> -- the entire harness under test in a single file. It contains\nconfig, tool definitions, agent registry, routing/orchestration, and the\nHarbor adapter boundary. The adapter section is explicitly marked as fixed;\nthe rest is the primary edit surface for the meta-agent.</li>\n<li><strong><code>program.md</code></strong> -- instructions for the meta-agent + the directive (what\nkind of agent to build). <strong>This file is edited by the human</strong>.</li>\n<li><strong><code>tasks/</code></strong> -- evaluation tasks in\n<a href=\"https://github.com/laude-institute/harbor\">harbor</a> format. In a clean\nbaseline branch, benchmark payloads may be omitted and added in\nbenchmark-specific branches.</li>\n<li><strong><code>.agent/</code></strong> -- optional workspace artifacts for reusable instructions,\nnotes, prompts, or skills.</li>\n</ul>\n<p dir=\"auto\">The metric is total <strong>score</strong> produced by the benchmark's task test suites. The\nmeta-agent hill-climbs on this score.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Quick start</h2></div>\n<p dir=\"auto\"><strong>Requirements:</strong> Docker, Python 3.10+, <a href=\"https://docs.astral.sh/uv/\" rel=\"nofollow\">uv</a>, and\nwhatever model-provider credentials your current <code>agent.py</code> harness requires.</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"# 1. Install uv (if you don't have it)\ncurl -LsSf https://astral.sh/uv/install.sh | sh\n\n# 2. Install dependencies\nuv sync\n\n# 3. Set up the environment variables required by your current agent/runtime\n# Example:\ncat &gt; .env &lt;&lt; 'EOF'\nOPENAI_API_KEY=...\nEOF\n\n# 4. Build base image\ndocker build -f Dockerfile.base -t autoagent-base .\n\n# 5. Add tasks to tasks/ (see Task format section below)\n\n# 6. Run a single benchmark task\nrm -rf jobs; mkdir -p jobs &amp;&amp; uv run harbor run -p tasks/ --task-name &quot;&lt;task-name&gt;&quot; -l 1 -n 1 --agent-import-path agent:AutoAgent -o jobs --job-name latest &gt; run.log 2&gt;&amp;1\n\n# 7. Run all tasks in parallel (-n = concurrency, default 4)\nrm -rf jobs; mkdir -p jobs &amp;&amp; uv run harbor run -p tasks/ -n 100 --agent-import-path agent:AutoAgent -o jobs --job-name latest &gt; run.log 2&gt;&amp;1\"><pre><span class=\"pl-c\"><span class=\"pl-c\">#</span> 1. Install uv (if you don't have it)</span>\ncurl -LsSf https://astral.sh/uv/install.sh <span class=\"pl-k\">|</span> sh\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> 2. Install dependencies</span>\nuv sync\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> 3. Set up the environment variables required by your current agent/runtime</span>\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> Example:</span>\ncat <span class=\"pl-k\">&gt;</span> .env <span class=\"pl-s\"><span class=\"pl-k\">&lt;&lt;</span> '<span class=\"pl-k\">EOF</span>'</span>\n<span class=\"pl-s\">OPENAI_API_KEY=...</span>\n<span class=\"pl-s\"><span class=\"pl-k\">EOF</span></span>\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> 4. Build base image</span>\ndocker build -f Dockerfile.base -t autoagent-base <span class=\"pl-c1\">.</span>\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> 5. Add tasks to tasks/ (see Task format section below)</span>\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> 6. Run a single benchmark task</span>\nrm -rf <span class=\"pl-c1\">jobs</span><span class=\"pl-k\">;</span> mkdir -p <span class=\"pl-c1\">jobs</span> <span class=\"pl-k\">&amp;&amp;</span> uv run harbor run -p tasks/ --task-name <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>&lt;task-name&gt;<span class=\"pl-pds\">\"</span></span> -l 1 -n 1 --agent-import-path agent:AutoAgent -o <span class=\"pl-c1\">jobs</span> --job-name latest <span class=\"pl-k\">&gt;</span> run.log <span class=\"pl-k\">2&gt;&amp;1</span>\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> 7. Run all tasks in parallel (-n = concurrency, default 4)</span>\nrm -rf <span class=\"pl-c1\">jobs</span><span class=\"pl-k\">;</span> mkdir -p <span class=\"pl-c1\">jobs</span> <span class=\"pl-k\">&amp;&amp;</span> uv run harbor run -p tasks/ -n 100 --agent-import-path agent:AutoAgent -o <span class=\"pl-c1\">jobs</span> --job-name latest <span class=\"pl-k\">&gt;</span> run.log <span class=\"pl-k\">2&gt;&amp;1</span></pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Running the meta-agent</h2></div>\n<p dir=\"auto\">Point your coding agent at the repo and prompt:</p>\n<div class=\"snippet-clipboard-content notranslate position-relative overflow-auto\" data-snippet-clipboard-copy-content=\"Read program.md and let's kick off a new experiment!\"><pre class=\"notranslate\"><code>Read program.md and let's kick off a new experiment!\n</code></pre></div>\n<p dir=\"auto\">The meta-agent will read the directive, inspect the current harness, run the\nbenchmark, diagnose failures, modify <code>agent.py</code>, and iterate.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Project structure</h2></div>\n<div class=\"snippet-clipboard-content notranslate position-relative overflow-auto\" data-snippet-clipboard-copy-content=\"agent.py                       -- single-file harness under test\n  editable harness section     -- prompt, registries, tools, routing\n  fixed adapter section        -- Harbor integration + trajectory serialization\nprogram.md                     -- meta-agent instructions + directive\nDockerfile.base                -- base image\n.agent/                        -- optional agent workspace artifacts\ntasks/                         -- benchmark tasks, typically added in benchmark-specific branches\njobs/                          -- Harbor job outputs\nresults.tsv                    -- experiment log (created by meta-agent, gitignored)\nrun.log                        -- latest run output\"><pre lang=\"text\" class=\"notranslate\"><code>agent.py                       -- single-file harness under test\n  editable harness section     -- prompt, registries, tools, routing\n  fixed adapter section        -- Harbor integration + trajectory serialization\nprogram.md                     -- meta-agent instructions + directive\nDockerfile.base                -- base image\n.agent/                        -- optional agent workspace artifacts\ntasks/                         -- benchmark tasks, typically added in benchmark-specific branches\njobs/                          -- Harbor job outputs\nresults.tsv                    -- experiment log (created by meta-agent, gitignored)\nrun.log                        -- latest run output\n</code></pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Task format</h2></div>\n<p dir=\"auto\">The repo ships without tasks. Add your own to <code>tasks/</code> following <a href=\"https://harborframework.com/docs/tasks\" rel=\"nofollow\">Harbor's task format</a>:</p>\n<div class=\"snippet-clipboard-content notranslate position-relative overflow-auto\" data-snippet-clipboard-copy-content=\"tasks/my-task/\n  task.toml           -- config (timeouts, metadata)\n  instruction.md      -- prompt sent to the agent\n  tests/\n    test.sh           -- entry point, writes /logs/reward.txt\n    test.py           -- verification (deterministic or LLM-as-judge)\n  environment/\n    Dockerfile        -- task container (FROM autoagent-base)\n  files/              -- reference files mounted into container\"><pre lang=\"text\" class=\"notranslate\"><code>tasks/my-task/\n  task.toml           -- config (timeouts, metadata)\n  instruction.md      -- prompt sent to the agent\n  tests/\n    test.sh           -- entry point, writes /logs/reward.txt\n    test.py           -- verification (deterministic or LLM-as-judge)\n  environment/\n    Dockerfile        -- task container (FROM autoagent-base)\n  files/              -- reference files mounted into container\n</code></pre></div>\n<p dir=\"auto\">Tests write a score (0.0-1.0) to the verifier logs. The meta-agent hill-climbs\non this. See the <a href=\"https://harborframework.com/docs\" rel=\"nofollow\">Harbor docs</a> for full details on writing and porting tasks.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Design choices</h2></div>\n<ul dir=\"auto\">\n<li><strong>Program the meta-agent, not the harness directly.</strong> The human steers the\nloop through <code>program.md</code>, while the meta-agent edits <code>agent.py</code>.</li>\n<li><strong>Single-file, registry-driven harness.</strong> The implementation lives in one\nfile for simplicity, but agent and tool registration stay structured so the\nharness can still evolve cleanly.</li>\n<li><strong>Docker isolation.</strong> The agent runs in a container. It can't damage the host.</li>\n<li><strong>Score-driven.</strong> Every experiment produces a numeric score. Keep if better,\ndiscard if not. Same loop as autoresearch.</li>\n<li><strong>Harbor-compatible tasks.</strong> Tasks use the same format as harbor benchmarks,\nso the same harness can be evaluated on different datasets.</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Cleanup</h2></div>\n<p dir=\"auto\">Docker images and containers accumulate across runs. Clean up regularly:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"# Harbor's cached task images + task cache\nuv run harbor cache clean -f\n\n# Full Docker nuke (all unused images, build cache, etc.)\ndocker system prune -a -f\n\n# Lighter: just dead containers\ndocker container prune -f\"><pre><span class=\"pl-c\"><span class=\"pl-c\">#</span> Harbor's cached task images + task cache</span>\nuv run harbor cache clean -f\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> Full Docker nuke (all unused images, build cache, etc.)</span>\ndocker system prune -a -f\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> Lighter: just dead containers</span>\ndocker container prune -f</pre></div>\n<p dir=\"auto\">If Docker becomes unresponsive (for example after many concurrent runs), restart\nDocker Desktop:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"killall Docker &amp;&amp; open -a Docker\"><pre>killall Docker <span class=\"pl-k\">&amp;&amp;</span> open -a Docker</pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Improving performance with skills</h2></div>\n<p dir=\"auto\">You can equip the agent with <a href=\"https://github.com/muratcankoylan/Agent-Skills-for-Context-Engineering\">Agent Skills for Context Engineering</a> and <a href=\"https://github.com/upstash/context7\">context7</a> skills to improve performance.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">License</h2></div>\n<p dir=\"auto\">MIT</p>\n</article></div>",
+  "commitCount": 3,
+  "readmeExcerpt": "<p align=\"center\">\n  <a href=\"https://www.thirdlayer.inc\">\n    <img src=\"https://www.thirdlayer.inc/thirdlayer-logo.svg\" alt=\"thirdlayer\" width=\"200\">\n  </a>\n</p>\n\n<blockquote>\n<p>We're launching a product around self-configuring agents soon. <a href=\"https://form.typeform.com/to/ZQbnbO09\">Sign up here.</a><br>We're hiring engineers. If this work interests you, reach out to <a href=\"mailto:hello@thirdlayer.inc\">hello@thirdlayer.inc</a> with your Github link.</p>\n</blockquote>\n\n# AutoAgent\n\n> Like autoresearch but for agent engineering. Give an AI agent a task, let it build and iterate on an agent harness autonomously overnight. It modifies the system prompt, tools, agent configuration, and orchestration, runs the benchmark, checks the score, keeps or discards the change, and repeats.\n\n\n\nThe core idea is the same: you're not touching the harness Python files like you normally would as an engineer. Instead, you program `program.md`, the Markdown file that provides context to the meta-agent and defines the agent-engineering loop.\n\n## How it works\n\nThe repo has a few files and directories that matter:\n\n- **`agent.py`** -- the entire harness under test in a single file. It contains\n  config, tool definitions, agent registry, routing/orchestration, and the\n  Harbor adapter boundary. The adapter section is explicitly marked as fixed;\n  the rest is the primary edit surface for the meta-agent.\n- **`program.md`** -- instructions for the meta-agent + the directive (what\n  kind of agent to build). **This file is edited by the human**.\n- **`tasks/`** -- evaluation tasks in\n  [harbor](https://github.com/laude-institute/harbor) format. In a clean\n  baseline branch, benchmark payloads may be omitted and added in\n  benchmark-specific branches.\n- **`.agent/`** -- optional workspace artifacts for reusable instructions,\n  notes, prompts, or skills.\n\nThe metric is total **score** produced by the benchmark's task test suites. The\nmeta-agent hill-climbs on this score.\n\n## Quick start\n\n**Requirements:** Docker, Python 3.10+, [uv](https://docs.astral.sh/uv/), and\nwhatever model-provider credentials your current `agent.py` harness requires.\n\n```bash\n# 1. Install uv (if you don't have it)\ncurl -LsSf https://astral.sh/uv/install.sh | sh\n\n# 2. Install dependencies\nuv sync\n\n# 3. Set up the environment variables required by your current agent/runtime\n# Example:\ncat > .env << 'EOF'\nOPENAI_API_KEY=...\nEOF\n\n# 4. Build base image\ndocker build -f Dockerfile.base -t autoagent-base .\n\n# 5. Add tasks to tasks/ (see Task format section below)\n\n# 6. Run a single benchmark task\nrm -rf jobs; mkdir -p jobs && uv run harbor run -p tasks/ --task-name \"<task-name>\" -l 1 -n 1 --agent-import-path agent:AutoAgent -o jobs --job-name latest > run.log 2>&1\n\n# 7. Run all tasks in parallel (-n = concurrency, default 4)\nrm -rf jobs; mkdir -p jobs && uv run harbor run -p tasks/ -n 100 --agent-import-path agent:AutoAgent -o jobs --job-name latest > run.log 2>&1\n```\n\n## Running the meta-agent\n\nPoint your coding agent at the repo and prompt:\n\n```\nRead program.md and let's kick off a new experiment!\n```\n\nThe meta-agent will read the directive, inspect the current harness, run the\nbenchmark, diagnose failures, modify `agent.py`, and iterate.\n\n## Project structure\n\n```text\nagent.py                       -- single-file harness under test\n  editable harness section     -- prompt, registries, tools, routing\n  fixed adapter section        -- Harbor integration + trajectory serialization\nprogram.md                     -- meta-agent instructions + directive\nDockerfile.base                -- base image\n.agent/                        -- optional agent workspace artifacts\ntasks/                         -- benchmark tasks, typically added in benchmark-specific branches\njobs/                          -- Harbor job outputs\nresults.tsv                    -- experiment log (created by meta-agent, gitignored)\nrun.log                        -- latest run output\n```\n\n## Task format\n\nThe repo ships without tasks. Add your own to `tasks/` following [Harbor's task format](https://harborframework.com/docs/tasks):\n\n```text\ntasks/my-task/\n  task.toml           -- config (timeouts, metadata)\n  instruction.md      -- prompt sent to the agent\n  tests/\n    test.sh           -- entry point, writes /logs/reward.txt\n    test.py           -- verification (deterministic or LLM-as-judge)\n  environment/\n    Dockerfile        -- task container (FROM autoagent-base)\n  files/              -- reference files mounted into container\n```\n\nTests write a score (0.0-1.0) to the verifier logs. The meta-agent hill-climbs\non this. See the [Harbor docs](https://harborframework.com/docs) for full details on writing and porting tasks.\n\n## Design choices\n\n- **Program the meta-agent, not the harness directly.** The human steers the\n  loop through `program.md`, while the meta-agent edits `agent.py`.\n- **Single-file, registry-driven harness.** The implementation lives in one\n  file for simplicity, but agent and tool registration stay structured so the\n  harness can still evolve cleanly.\n- **Docker isolation.** The agent runs in a container. It can't damage the host.\n- **Score-driven.** Every experiment produces a numeric score. Keep if better,\n  discard if not. Same loop as autoresearch.\n- **Harbor-compatible tasks.** Tasks use the same format as harbor benchmarks,\n  so the same harness can be evaluated on different datasets.\n\n## Cleanup\n\nDocker images and containers accumulate across runs. Clean up regularly:\n\n```bash\n# Harbor's cached task images + task cache\nuv run harbor cache clean -f\n\n# Full Docker nuke (all unused images, build cache, etc.)\ndocker system prune -a -f\n\n# Lighter: just dead containers\ndocker container prune -f\n```\n\nIf Docker becomes unresponsive (for example after many concurrent runs), restart\nDocker Desktop:\n\n```bash\nkillall Docker && open -a Docker\n```\n\n## Improving performance with skills\n\nYou can equip the agent with [Agent Skills for Context Engineering](https://github.com/muratcankoylan/Agent-Skills-for-Context-Engineering) and [context7](https://github.com/upstash/context7) skills to improve performance.\n\n## Citation\n\nIf you use AutoAgent in your work, please cite:\n\n```bibtex\n@software{autoagent_2026,\n  author = {Gu, Kevin and Lee, Mingyu},\n  title = {{AutoAgent}: Autonomous Harness Engineering},\n  url = {https://github.com/thirdlayerinc/autoagent},\n  year = {2026}\n}\n```\n\n## License\n\nMIT\n\n",
+  "readmeHtml": "<div id=\"readme\" class=\"md\" data-path=\"README.md\"><article class=\"markdown-body entry-content container-lg\" itemprop=\"text\"><p align=\"center\" dir=\"auto\">\n  <a href=\"https://www.thirdlayer.inc\" rel=\"nofollow\">\n    <img src=\"https://camo.githubusercontent.com/e2277c1c1123222ff85bb68398be22864ed82f749283cb43d872f1c57c6729b1/68747470733a2f2f7777772e74686972646c617965722e696e632f74686972646c617965722d6c6f676f2e737667\" alt=\"thirdlayer\" width=\"200\" data-canonical-src=\"https://www.thirdlayer.inc/thirdlayer-logo.svg\" style=\"max-width: 100%;\">\n  </a>\n</p>\n<blockquote>\n<p dir=\"auto\">We're launching a product around self-configuring agents soon. <a href=\"https://form.typeform.com/to/ZQbnbO09\" rel=\"nofollow\">Sign up here.</a><br>We're hiring engineers. If this work interests you, reach out to <a href=\"mailto:hello@thirdlayer.inc\">hello@thirdlayer.inc</a> with your Github link.</p>\n</blockquote>\n<div class=\"markdown-heading\" dir=\"auto\"><h1 class=\"heading-element\" dir=\"auto\">AutoAgent</h1></div>\n<blockquote>\n<p dir=\"auto\">Like autoresearch but for agent engineering. Give an AI agent a task, let it build and iterate on an agent harness autonomously overnight. It modifies the system prompt, tools, agent configuration, and orchestration, runs the benchmark, checks the score, keeps or discards the change, and repeats.</p>\n</blockquote>\n<p dir=\"auto\"><a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://github.com/thirdlayerinc/autoagent/blob/main/progress.png\"><img src=\"https://raw.githubusercontent.com/thirdlayerinc/autoagent/main/progress.png\" alt=\"teaser\" style=\"max-width: 100%;\"></a></p>\n<p dir=\"auto\">The core idea is the same: you're not touching the harness Python files like you normally would as an engineer. Instead, you program <code>program.md</code>, the Markdown file that provides context to the meta-agent and defines the agent-engineering loop.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">How it works</h2></div>\n<p dir=\"auto\">The repo has a few files and directories that matter:</p>\n<ul dir=\"auto\">\n<li><strong><code>agent.py</code></strong> -- the entire harness under test in a single file. It contains\nconfig, tool definitions, agent registry, routing/orchestration, and the\nHarbor adapter boundary. The adapter section is explicitly marked as fixed;\nthe rest is the primary edit surface for the meta-agent.</li>\n<li><strong><code>program.md</code></strong> -- instructions for the meta-agent + the directive (what\nkind of agent to build). <strong>This file is edited by the human</strong>.</li>\n<li><strong><code>tasks/</code></strong> -- evaluation tasks in\n<a href=\"https://github.com/laude-institute/harbor\">harbor</a> format. In a clean\nbaseline branch, benchmark payloads may be omitted and added in\nbenchmark-specific branches.</li>\n<li><strong><code>.agent/</code></strong> -- optional workspace artifacts for reusable instructions,\nnotes, prompts, or skills.</li>\n</ul>\n<p dir=\"auto\">The metric is total <strong>score</strong> produced by the benchmark's task test suites. The\nmeta-agent hill-climbs on this score.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Quick start</h2></div>\n<p dir=\"auto\"><strong>Requirements:</strong> Docker, Python 3.10+, <a href=\"https://docs.astral.sh/uv/\" rel=\"nofollow\">uv</a>, and\nwhatever model-provider credentials your current <code>agent.py</code> harness requires.</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"# 1. Install uv (if you don't have it)\ncurl -LsSf https://astral.sh/uv/install.sh | sh\n\n# 2. Install dependencies\nuv sync\n\n# 3. Set up the environment variables required by your current agent/runtime\n# Example:\ncat &gt; .env &lt;&lt; 'EOF'\nOPENAI_API_KEY=...\nEOF\n\n# 4. Build base image\ndocker build -f Dockerfile.base -t autoagent-base .\n\n# 5. Add tasks to tasks/ (see Task format section below)\n\n# 6. Run a single benchmark task\nrm -rf jobs; mkdir -p jobs &amp;&amp; uv run harbor run -p tasks/ --task-name &quot;&lt;task-name&gt;&quot; -l 1 -n 1 --agent-import-path agent:AutoAgent -o jobs --job-name latest &gt; run.log 2&gt;&amp;1\n\n# 7. Run all tasks in parallel (-n = concurrency, default 4)\nrm -rf jobs; mkdir -p jobs &amp;&amp; uv run harbor run -p tasks/ -n 100 --agent-import-path agent:AutoAgent -o jobs --job-name latest &gt; run.log 2&gt;&amp;1\"><pre><span class=\"pl-c\"><span class=\"pl-c\">#</span> 1. Install uv (if you don't have it)</span>\ncurl -LsSf https://astral.sh/uv/install.sh <span class=\"pl-k\">|</span> sh\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> 2. Install dependencies</span>\nuv sync\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> 3. Set up the environment variables required by your current agent/runtime</span>\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> Example:</span>\ncat <span class=\"pl-k\">&gt;</span> .env <span class=\"pl-s\"><span class=\"pl-k\">&lt;&lt;</span> '<span class=\"pl-k\">EOF</span>'</span>\n<span class=\"pl-s\">OPENAI_API_KEY=...</span>\n<span class=\"pl-s\"><span class=\"pl-k\">EOF</span></span>\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> 4. Build base image</span>\ndocker build -f Dockerfile.base -t autoagent-base <span class=\"pl-c1\">.</span>\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> 5. Add tasks to tasks/ (see Task format section below)</span>\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> 6. Run a single benchmark task</span>\nrm -rf <span class=\"pl-c1\">jobs</span><span class=\"pl-k\">;</span> mkdir -p <span class=\"pl-c1\">jobs</span> <span class=\"pl-k\">&amp;&amp;</span> uv run harbor run -p tasks/ --task-name <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>&lt;task-name&gt;<span class=\"pl-pds\">\"</span></span> -l 1 -n 1 --agent-import-path agent:AutoAgent -o <span class=\"pl-c1\">jobs</span> --job-name latest <span class=\"pl-k\">&gt;</span> run.log <span class=\"pl-k\">2&gt;&amp;1</span>\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> 7. Run all tasks in parallel (-n = concurrency, default 4)</span>\nrm -rf <span class=\"pl-c1\">jobs</span><span class=\"pl-k\">;</span> mkdir -p <span class=\"pl-c1\">jobs</span> <span class=\"pl-k\">&amp;&amp;</span> uv run harbor run -p tasks/ -n 100 --agent-import-path agent:AutoAgent -o <span class=\"pl-c1\">jobs</span> --job-name latest <span class=\"pl-k\">&gt;</span> run.log <span class=\"pl-k\">2&gt;&amp;1</span></pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Running the meta-agent</h2></div>\n<p dir=\"auto\">Point your coding agent at the repo and prompt:</p>\n<div class=\"snippet-clipboard-content notranslate position-relative overflow-auto\" data-snippet-clipboard-copy-content=\"Read program.md and let's kick off a new experiment!\"><pre class=\"notranslate\"><code>Read program.md and let's kick off a new experiment!\n</code></pre></div>\n<p dir=\"auto\">The meta-agent will read the directive, inspect the current harness, run the\nbenchmark, diagnose failures, modify <code>agent.py</code>, and iterate.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Project structure</h2></div>\n<div class=\"snippet-clipboard-content notranslate position-relative overflow-auto\" data-snippet-clipboard-copy-content=\"agent.py                       -- single-file harness under test\n  editable harness section     -- prompt, registries, tools, routing\n  fixed adapter section        -- Harbor integration + trajectory serialization\nprogram.md                     -- meta-agent instructions + directive\nDockerfile.base                -- base image\n.agent/                        -- optional agent workspace artifacts\ntasks/                         -- benchmark tasks, typically added in benchmark-specific branches\njobs/                          -- Harbor job outputs\nresults.tsv                    -- experiment log (created by meta-agent, gitignored)\nrun.log                        -- latest run output\"><pre lang=\"text\" class=\"notranslate\"><code>agent.py                       -- single-file harness under test\n  editable harness section     -- prompt, registries, tools, routing\n  fixed adapter section        -- Harbor integration + trajectory serialization\nprogram.md                     -- meta-agent instructions + directive\nDockerfile.base                -- base image\n.agent/                        -- optional agent workspace artifacts\ntasks/                         -- benchmark tasks, typically added in benchmark-specific branches\njobs/                          -- Harbor job outputs\nresults.tsv                    -- experiment log (created by meta-agent, gitignored)\nrun.log                        -- latest run output\n</code></pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Task format</h2></div>\n<p dir=\"auto\">The repo ships without tasks. Add your own to <code>tasks/</code> following <a href=\"https://harborframework.com/docs/tasks\" rel=\"nofollow\">Harbor's task format</a>:</p>\n<div class=\"snippet-clipboard-content notranslate position-relative overflow-auto\" data-snippet-clipboard-copy-content=\"tasks/my-task/\n  task.toml           -- config (timeouts, metadata)\n  instruction.md      -- prompt sent to the agent\n  tests/\n    test.sh           -- entry point, writes /logs/reward.txt\n    test.py           -- verification (deterministic or LLM-as-judge)\n  environment/\n    Dockerfile        -- task container (FROM autoagent-base)\n  files/              -- reference files mounted into container\"><pre lang=\"text\" class=\"notranslate\"><code>tasks/my-task/\n  task.toml           -- config (timeouts, metadata)\n  instruction.md      -- prompt sent to the agent\n  tests/\n    test.sh           -- entry point, writes /logs/reward.txt\n    test.py           -- verification (deterministic or LLM-as-judge)\n  environment/\n    Dockerfile        -- task container (FROM autoagent-base)\n  files/              -- reference files mounted into container\n</code></pre></div>\n<p dir=\"auto\">Tests write a score (0.0-1.0) to the verifier logs. The meta-agent hill-climbs\non this. See the <a href=\"https://harborframework.com/docs\" rel=\"nofollow\">Harbor docs</a> for full details on writing and porting tasks.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Design choices</h2></div>\n<ul dir=\"auto\">\n<li><strong>Program the meta-agent, not the harness directly.</strong> The human steers the\nloop through <code>program.md</code>, while the meta-agent edits <code>agent.py</code>.</li>\n<li><strong>Single-file, registry-driven harness.</strong> The implementation lives in one\nfile for simplicity, but agent and tool registration stay structured so the\nharness can still evolve cleanly.</li>\n<li><strong>Docker isolation.</strong> The agent runs in a container. It can't damage the host.</li>\n<li><strong>Score-driven.</strong> Every experiment produces a numeric score. Keep if better,\ndiscard if not. Same loop as autoresearch.</li>\n<li><strong>Harbor-compatible tasks.</strong> Tasks use the same format as harbor benchmarks,\nso the same harness can be evaluated on different datasets.</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Cleanup</h2></div>\n<p dir=\"auto\">Docker images and containers accumulate across runs. Clean up regularly:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"# Harbor's cached task images + task cache\nuv run harbor cache clean -f\n\n# Full Docker nuke (all unused images, build cache, etc.)\ndocker system prune -a -f\n\n# Lighter: just dead containers\ndocker container prune -f\"><pre><span class=\"pl-c\"><span class=\"pl-c\">#</span> Harbor's cached task images + task cache</span>\nuv run harbor cache clean -f\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> Full Docker nuke (all unused images, build cache, etc.)</span>\ndocker system prune -a -f\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> Lighter: just dead containers</span>\ndocker container prune -f</pre></div>\n<p dir=\"auto\">If Docker becomes unresponsive (for example after many concurrent runs), restart\nDocker Desktop:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"killall Docker &amp;&amp; open -a Docker\"><pre>killall Docker <span class=\"pl-k\">&amp;&amp;</span> open -a Docker</pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Improving performance with skills</h2></div>\n<p dir=\"auto\">You can equip the agent with <a href=\"https://github.com/muratcankoylan/Agent-Skills-for-Context-Engineering\">Agent Skills for Context Engineering</a> and <a href=\"https://github.com/upstash/context7\">context7</a> skills to improve performance.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Citation</h2></div>\n<p dir=\"auto\">If you use AutoAgent in your work, please cite:</p>\n<div class=\"highlight highlight-text-bibtex notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"@software{autoagent_2026,\n  author = {Gu, Kevin and Lee, Mingyu},\n  title = {{AutoAgent}: Autonomous Harness Engineering},\n  url = {https://github.com/thirdlayerinc/autoagent},\n  year = {2026}\n}\"><pre><span class=\"pl-k\">@software</span>{<span class=\"pl-en\">autoagent_2026</span>,\n  <span class=\"pl-s\">author</span> = <span class=\"pl-s\"><span class=\"pl-pds\">{</span>Gu, Kevin and Lee, Mingyu<span class=\"pl-pds\">}</span></span>,\n  <span class=\"pl-s\">title</span> = <span class=\"pl-s\"><span class=\"pl-pds\">{</span>{AutoAgent}: Autonomous Harness Engineering<span class=\"pl-pds\">}</span></span>,\n  <span class=\"pl-s\">url</span> = <span class=\"pl-s\"><span class=\"pl-pds\">{</span>https://github.com/thirdlayerinc/autoagent<span class=\"pl-pds\">}</span></span>,\n  <span class=\"pl-s\">year</span> = <span class=\"pl-s\"><span class=\"pl-pds\">{</span>2026<span class=\"pl-pds\">}</span></span>\n}</pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">License</h2></div>\n<p dir=\"auto\">MIT</p>\n</article></div>",
   "releases": [],
   "contributorCount": 1,
   "firstCommitAt": "2026-04-02T21:04:18Z",
@@ -755,7 +760,7 @@
     {
       "day": 3,
       "hour": 10,
-      "commits": 0
+      "commits": 1
     },
     {
       "day": 3,
@@ -1213,11 +1218,19 @@
     }
   ],
   "participation": {
-    "all": 2,
+    "all": 3,
     "owner": 0,
-    "community": 2
+    "community": 3
   },
   "recentCommits": [
+    {
+      "sha": "d18485a",
+      "message": "Add citation section to README (#16)",
+      "url": "https://github.com/thirdlayerinc/autoagent/commit/d18485adea0b3f0d8e8ab6085dc70f0f2143ac78",
+      "date": "2026-11-25T18:48:39Z",
+      "author": "kevinrgu",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/91836685?v=4"
+    },
     {
       "sha": "eb3f185",
       "message": "update README with branding, structure, and Harbor docs",
@@ -1316,7 +1329,7 @@
     {
       "name": "README.md",
       "type": "file",
-      "size": 6175,
+      "size": 6447,
       "url": "https://github.com/thirdlayerinc/autoagent/blob/main/README.md"
     }
   ],
@@ -1356,6 +1369,24 @@
     "hasPullRequestTemplate": false
   },
   "recentPulls": [
+    {
+      "number": 15,
+      "title": "docs: add contributor credit to README",
+      "url": "https://github.com/thirdlayerinc/autoagent/pull/15",
+      "state": "closed",
+      "updatedAt": "2026-11-26T00:03:40Z",
+      "author": "red1108",
+      "draft": false
+    },
+    {
+      "number": 16,
+      "title": "Add citation section to README",
+      "url": "https://github.com/thirdlayerinc/autoagent/pull/16",
+      "state": "merged",
+      "updatedAt": "2026-11-25T18:48:42Z",
+      "author": "kevinrgu",
+      "draft": false
+    },
     {
       "number": 14,
       "title": "Add Trustabl Agent Scanner to CI",
@@ -1409,24 +1440,6 @@
       "updatedAt": "2026-04-15T04:49:36Z",
       "author": "CryptoSkeet",
       "draft": false
-    },
-    {
-      "number": 4,
-      "title": "Add Codex OAuth auth and Codex CLI backend",
-      "url": "https://github.com/thirdlayerinc/autoagent/pull/4",
-      "state": "closed",
-      "updatedAt": "2026-04-04T05:56:35Z",
-      "author": "kimjohn12333",
-      "draft": false
-    },
-    {
-      "number": 3,
-      "title": "feat: safety boundary, experiment logging, and evaluation funnel (Phase 1)",
-      "url": "https://github.com/thirdlayerinc/autoagent/pull/3",
-      "state": "open",
-      "updatedAt": "2026-04-04T02:14:35Z",
-      "author": "physics91",
-      "draft": false
     }
   ],
   "fundingLinks": [],
@@ -1437,7 +1450,7 @@
   "discussionCount": 0,
   "discussions": [],
   "closedIssues": 2,
-  "mergedPRs": 0,
+  "mergedPRs": 1,
   "environmentCount": 0,
   "isFork": false,
   "isInOrganization": true,
@@ -1445,10 +1458,6 @@
   "codeOfConduct": null,
   "latestRelease": null,
   "commitActivity": [
-    {
-      "week": "2025-11-23",
-      "commits": 0
-    },
     {
       "week": "2025-11-30",
       "commits": 0
@@ -1652,37 +1661,13 @@
     {
       "week": "2026-11-15",
       "commits": 0
+    },
+    {
+      "week": "2026-11-22",
+      "commits": 1
     }
   ],
   "contributionDays": [
-    {
-      "date": "2025-11-23",
-      "count": 0
-    },
-    {
-      "date": "2025-11-24",
-      "count": 0
-    },
-    {
-      "date": "2025-11-25",
-      "count": 0
-    },
-    {
-      "date": "2025-11-26",
-      "count": 0
-    },
-    {
-      "date": "2025-11-27",
-      "count": 0
-    },
-    {
-      "date": "2025-11-28",
-      "count": 0
-    },
-    {
-      "date": "2025-11-29",
-      "count": 0
-    },
     {
       "date": "2025-11-30",
       "count": 0
@@ -3110,10 +3095,38 @@
     {
       "date": "2026-11-21",
       "count": 0
+    },
+    {
+      "date": "2026-11-22",
+      "count": 0
+    },
+    {
+      "date": "2026-11-23",
+      "count": 0
+    },
+    {
+      "date": "2026-11-24",
+      "count": 0
+    },
+    {
+      "date": "2026-11-25",
+      "count": 1
+    },
+    {
+      "date": "2026-11-26",
+      "count": 0
+    },
+    {
+      "date": "2026-11-27",
+      "count": 0
+    },
+    {
+      "date": "2026-11-28",
+      "count": 0
     }
   ],
   "factsVersion": 3,
-  "factsUpdatedAt": "2026-11-16T14:03:00.676Z",
+  "factsUpdatedAt": "2026-11-28T17:03:06.116Z",
   "aiSummary": {
     "oneLiner": "An autonomous engineering loop that iteratively optimizes AI agent configurations and prompts overnight.",
     "whatItDoes": "AutoAgent is an experimental meta-agent framework designed to completely automate the notoriously laborious process of complex agent engineering. It autonomously builds, tests, and iteratively refines an agent harness based entirely on a defined markdown program instead of traditional Python scripts. The meta-agent iteratively modifies core system prompts, tool definitions, and underlying orchestration logic, then runs benchmarks to effectively evaluate the changes. By continuously discarding performance regressions and keeping measurable improvements, it effectively automates prompt engineering and architecture refinement. It is specifically designed to run continuously overnight to exhaustively explore complex prompt and configuration spaces without any human intervention.",
@@ -3325,6 +3338,11 @@
     {
       "week": "2026-11-15",
       "additions": 0,
+      "deletions": 0
+    },
+    {
+      "week": "2026-11-22",
+      "additions": 13,
       "deletions": 0
     }
   ]
