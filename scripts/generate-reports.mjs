@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { todayUTC, isoWeek } from "./lib/gh.mjs";
+import { computeRisers } from "./lib/risers.mjs";
 
 const ROOT = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const REPO_DIR = path.join(ROOT, "data", "repos");
@@ -139,6 +140,23 @@ function jumpsSection(jumps) {
     .join("\n");
 }
 
+// Fastest risers from our own snapshots, so the report still moves on days
+// when GitHub's trending page has not changed.
+function risersSection(repos, asOf) {
+  const risers = computeRisers(repos.values(), { asOf, windowDays: 7, limit: 15 });
+  if (!risers.length) return "Not enough star snapshots yet to rank risers.";
+  return [
+    "Ranked by stars gained per day, measured from RepoRadar's own star snapshots rather than GitHub's trending page.",
+    "",
+    "| Repository | Language | Total stars | Stars per day | Gained (period) |",
+    "| --- | --- | --- | --- | --- |",
+    ...risers.map(
+      (r) =>
+        `| ${repoLink(r.repo.id)} | ${r.repo.language || "n/a"} | ${fmt(r.repo.stars)} | +${fmt(Math.round(r.perDay))} | +${fmt(r.gain)} (${r.spanDays} days) |`
+    ),
+  ].join("\n");
+}
+
 function newEntrants(entries, repos) {
   const fresh = entries.filter((e) => {
     const p = repos.get(e.repo);
@@ -196,6 +214,10 @@ function main() {
       "## Trending today",
       "",
       trendingTable(entries, repos, "Stars today"),
+      "",
+      "## Fastest risers this week",
+      "",
+      risersSection(repos, date),
       "",
       "## Star jumps detected",
       "",
