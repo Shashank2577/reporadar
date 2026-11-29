@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import matter from "gray-matter";
+import { computeRisers, trendingStaleness } from "@/scripts/lib/risers.mjs";
 
 const ROOT = process.cwd();
 const REPO_DIR = path.join(ROOT, "data", "repos");
@@ -379,12 +380,41 @@ export function starDelta(repo: RepoProfile, days: number): number | null {
   return last.stars - base.stars;
 }
 
+// The date our snapshot data is current to: the newest snapshot across all
+// repos. Used as "now" for momentum so static builds stay deterministic.
+function snapshotsAsOf(): string {
+  let max = "";
+  for (const r of getAllRepos()) {
+    const last = r.snapshots?.[r.snapshots.length - 1]?.date;
+    if (last && last > max) max = last;
+  }
+  return max;
+}
+
+export type Riser = { repo: RepoProfile; gain: number; perDay: number; spanDays: number; from: string; to: string };
+
+// Fastest-rising repos by our own snapshots (stars/day over ~windowDays),
+// independent of GitHub's trending page. See scripts/lib/risers.mjs.
+export function getRisers(windowDays: number, limit = 40): Riser[] {
+  const asOf = snapshotsAsOf();
+  if (!asOf) return [];
+  return computeRisers(getAllRepos(), { asOf, windowDays, limit });
+}
+
+// Same ranking as getRisers, with gain expressed over exactly `days` so a
+// repo whose snapshots span 9 days is not ranked above one spanning 7.
 export function topGainers(days: number, limit = 15): { repo: RepoProfile; gain: number }[] {
-  return getAllRepos()
-    .map((repo) => ({ repo, gain: starDelta(repo, days) ?? 0 }))
-    .filter((g) => g.gain > 0)
-    .sort((a, b) => b.gain - a.gain)
-    .slice(0, limit);
+  return getRisers(days, limit).map((r) => ({ repo: r.repo, gain: Math.round(r.perDay * days) }));
+}
+
+// When GitHub's own list for `period` stopped changing, or null if it changed
+// on the newest day. Looks back at most 60 days.
+export function getTrendingStaleness(period: "daily" | "weekly" | "monthly"): { unchangedSince: string; days: number } | null {
+  const days = getAllTrendingDates()
+    .slice(0, 60)
+    .map((d) => getTrendingByDate(d))
+    .filter((d): d is TrendingDay => d !== null);
+  return trendingStaleness(days, period);
 }
 
 export function allTopics(): { topic: string; count: number }[] {

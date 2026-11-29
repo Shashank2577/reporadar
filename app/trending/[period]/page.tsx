@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { getAllRepos, getLatestTrending, toBrowserRepo } from "@/lib/data";
+import { getAllRepos, getLatestTrending, getRisers, getTrendingStaleness, toBrowserRepo } from "@/lib/data";
 import { formatDate } from "@/lib/format";
 import RepoBrowser from "@/components/RepoBrowser";
 import Blankslate from "@/components/Blankslate";
@@ -9,11 +9,12 @@ import { itemListJsonLd } from "@/lib/site";
 
 const PERIODS = ["daily", "weekly", "monthly"] as const;
 type Period = (typeof PERIODS)[number];
-const LABELS: Record<Period, { title: string; gain: string; heading: string }> = {
-  daily: { title: "Trending GitHub Repositories Today", gain: "stars today", heading: "Trending today" },
-  weekly: { title: "Trending GitHub Repositories This Week", gain: "stars this week", heading: "Trending this week" },
-  monthly: { title: "Trending GitHub Repositories This Month", gain: "stars this month", heading: "Trending this month" },
+const LABELS: Record<Period, { title: string; gain: string; heading: string; riserDays: number }> = {
+  daily: { title: "Trending GitHub Repositories Today", gain: "stars today", heading: "Trending today", riserDays: 7 },
+  weekly: { title: "Trending GitHub Repositories This Week", gain: "stars this week", heading: "Trending this week", riserDays: 7 },
+  monthly: { title: "Trending GitHub Repositories This Month", gain: "stars this month", heading: "Trending this month", riserDays: 30 },
 };
+const RISERS_LIMIT = 25;
 
 export function generateStaticParams() {
   return PERIODS.map((period) => ({ period }));
@@ -48,6 +49,24 @@ export default async function TrendingPage({ params }: { params: Promise<{ perio
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
+  // Our own momentum ranking from star snapshots. GitHub's trending page can
+  // stall for days; when it has, this list goes first.
+  const stale = getTrendingStaleness(period as Period);
+  const risers = getRisers(l.riserDays, RISERS_LIMIT).map((r, i) =>
+    toBrowserRepo(r.repo, { rank: i + 1, gain: Math.round(r.perDay), gainLabel: `stars/day (${r.spanDays}-day average)` })
+  );
+  const risersSection = risers.length ? (
+    <section aria-labelledby="risers" className="mt-8">
+      <h2 id="risers" className="text-lg font-semibold">Fastest risers, last {l.riserDays} days</h2>
+      <p className="mt-1 text-sm text-muted">
+        Ranked by stars gained per day, measured from RepoRadar&apos;s own star snapshots of every tracked repository rather than GitHub&apos;s trending page.
+      </p>
+      <div className="mt-4">
+        <RepoBrowser repos={risers} />
+      </div>
+    </section>
+  ) : null;
+
   return (
     <div data-pagefind-body>
       {items.length ? (
@@ -74,15 +93,26 @@ export default async function TrendingPage({ params }: { params: Promise<{ perio
           </Link>
         ))}
       </nav>
-      <div className="mt-6">
-        {items.length ? (
-          <RepoBrowser repos={items} />
-        ) : (
-          <Blankslate heading="No trending data for this period yet" actionLabel="See the reports archive" actionHref="/reports">
-            The pipeline collects trending lists twice a day; this list fills in on the next run.
-          </Blankslate>
-        )}
-      </div>
+      {stale ? (
+        <p className="mt-4 rounded-md border border-border bg-surface px-4 py-3 text-sm">
+          GitHub&apos;s {period} trending list has not changed since {formatDate(stale.unchangedSince)}. Our own fastest
+          risers, measured from star snapshots, are listed first below.
+        </p>
+      ) : null}
+      {stale ? risersSection : null}
+      <section aria-labelledby="github-trending" className="mt-8">
+        <h2 id="github-trending" className="text-lg font-semibold">From GitHub trending</h2>
+        <div className="mt-4">
+          {items.length ? (
+            <RepoBrowser repos={items} />
+          ) : (
+            <Blankslate heading="No trending data for this period yet" actionLabel="See the reports archive" actionHref="/reports">
+              The pipeline collects trending lists twice a day; this list fills in on the next run.
+            </Blankslate>
+          )}
+        </div>
+      </section>
+      {stale ? null : risersSection}
     </div>
   );
 }
