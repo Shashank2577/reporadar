@@ -145,6 +145,11 @@
       "date": "2026-11-26",
       "stars": 12892,
       "forks": 1196
+    },
+    {
+      "date": "2026-12-01",
+      "stars": 12904,
+      "forks": 1199
     }
   ],
   "trendingHistory": [
@@ -237,17 +242,17 @@
     "quic",
     "rust"
   ],
-  "stars": 12892,
-  "forks": 1196,
+  "stars": 12904,
+  "forks": 1199,
   "watchers": 166,
-  "openIssues": 377,
+  "openIssues": 382,
   "createdAt": "2018-09-29T18:22:05Z",
-  "pushedAt": "2026-11-26T13:04:35Z",
+  "pushedAt": "2026-11-27T12:21:05Z",
   "defaultBranch": "master",
   "archived": false,
-  "updatedAt": "2026-11-26T22:29:41.748Z",
+  "updatedAt": "2026-12-01T07:07:52.541Z",
   "languages": {
-    "Rust": 4969920,
+    "Rust": 4980904,
     "C": 113223,
     "JavaScript": 28744,
     "Shell": 11076,
@@ -256,7 +261,7 @@
     "Dockerfile": 2535,
     "CSS": 2053
   },
-  "commitCount": 2600,
+  "commitCount": 2605,
   "readmeExcerpt": "\n\n\n\n\n\n\n[quiche] is an implementation of the QUIC transport protocol and HTTP/3 as\nspecified by the [IETF]. It provides a low level API for processing QUIC packets\nand handling connection state. The application is responsible for providing I/O\n(e.g. sockets handling) as well as an event loop with support for timers.\n\nFor more information on how quiche came about and some insights into its design\nyou can read a [post] on Cloudflare's blog that goes into some more detail.\n\n[quiche]: https://docs.quic.tech/quiche/\n[ietf]: https://quicwg.org/\n[post]: https://blog.cloudflare.com/enjoy-a-slice-of-quic-and-rust/\n\nWho uses quiche?\n----------------\n\n### Cloudflare\n\nquiche powers Cloudflare edge network's [HTTP/3 support][cloudflare-http3]. The\n[cloudflare-quic.com](https://cloudflare-quic.com) website can be used for\ntesting and experimentation.\n\n### Android\n\nAndroid's DNS resolver uses quiche to [implement DNS over HTTP/3][android-http3].\n\n### curl\n\nquiche can be [integrated into curl][curl-http3] to provide support for HTTP/3.\n\n[cloudflare-http3]: https://blog.cloudflare.com/http3-the-past-present-and-future/\n[android-http3]: https://security.googleblog.com/2022/07/dns-over-http3-in-android.html\n[curl-http3]: https://github.com/curl/curl/blob/master/docs/HTTP3.md#quiche-version\n\nGetting Started\n---------------\n\n### Command-line apps\n\nBefore diving into the quiche API, here are a few examples on how to use the\nquiche tools provided as part of the [quiche-apps](apps/) crate. These are not\nsuitable for production environments; see [disclaimers and\nnotes](#disclaimers-and-notes).\n\nAfter cloning the project according to the command mentioned in the [building](#building) section, the client can be run as follows:\n\n```bash\n $ cargo run --bin quiche-client -- https://cloudflare-quic.com/\n```\n\nwhile the server can be run as follows:\n\n```bash\n $ cargo run --bin quiche-server -- --cert apps/src/bin/cert.crt --key apps/src/bin/cert.key\n```\n\n(note that the certificate provided is self-signed and should not be used in\nproduction)\n\nUse the `--help` command-line flag to get a more detailed description of each\ntool's options.\n\n### Configuring connections\n\nThe first step in establishing a QUIC connection using quiche is creating a\n[`Config`] object:\n\n```rust\nlet mut config = quiche::Config::new(quiche::PROTOCOL_VERSION)?;\nconfig.set_application_protos(&[b\"example-proto\"]);\n\n// Additional configuration specific to application and use case...\n```\n\nThe [`Config`] object controls important aspects of the QUIC connection such\nas QUIC version, ALPN IDs, flow control, congestion control, idle timeout\nand other properties or features.\n\nQUIC is a general-purpose transport protocol and there are several\nconfiguration properties where there is no reasonable default value. For\nexample, the permitted number of concurrent streams of any particular type\nis dependent on the application running over QUIC, and other use-case\nspecific concerns.\n\nquiche defaults several properties to zero, applications most likely need\nto set these to something else to satisfy their needs using the following:\n\n- [`set_initial_max_streams_bidi()`]\n- [`set_initial_max_streams_uni()`]\n- [`set_initial_max_data()`]\n- [`set_initial_max_stream_data_bidi_local()`]\n- [`set_initial_max_stream_data_bidi_remote()`]\n- [`set_initial_max_stream_data_uni()`]\n\n[`Config`] also holds TLS configuration. This can be changed by mutators on\nthe an existing object, or by constructing a TLS context manually and\ncreating a configuration using [`with_boring_ssl_ctx_builder()`].\n\nA configuration object can be shared among multiple connections.\n\n### Connection setup\n\nOn the client-side the [`connect()`] utility function can be used to create\na new connection, while [`accept()`] is for servers:\n\n```rust\n// Client connection.\nlet conn = quiche::connect(Some(&server_name), &scid, local, peer, &mut config)?;\n\n// Server connection.\nlet conn = quiche::accept(&scid, None, local, peer, &mut config)?;\n```\n\n### Handling incoming packets\n\nUsing the connection's [`recv()`] method the application can process\nincoming packets that belong to that connection from the network:\n\n```rust\nlet to = socket.local_addr().unwrap();\n\nloop {\n    let (read, from) = socket.recv_from(&mut buf).unwrap();\n\n    let recv_info = quiche::RecvInfo { from, to };\n\n    let read = match conn.recv(&mut buf[..read], recv_info) {\n        Ok(v) => v,\n\n        Err(e) => {\n            // An error occurred, handle it.\n            break;\n        },\n    };\n}\n```\n\n### Generating outgoing packets\n\nOutgoing packet are generated using the connection's [`send()`] method\ninstead:\n\n```rust\nloop {\n    let (write, send_info) = match conn.send(&mut out) {\n        Ok(v) => v,\n\n        Err(quiche::Error::Done) => {\n            // Done writing.\n            break;\n        },\n\n        Err(e) => {\n            // An error occurred, handle it.\n            break;\n        },\n    };\n\n    socket.send_to(&out[..write], &send_info.to).unwrap();\n}\n```\n\nWhen packets are sent, the application is responsible for maintaining a\ntimer to react to time-based connection events. The timer expiration can be\nobtained using the connection's [`timeout()`] method.\n\n```rust\nlet timeout = conn.timeout();\n```\n\nThe application is responsible for providing a timer implementation, which\ncan be specific to the operating system or networking framework used. When\na timer expires, the connection's [`on_timeout()`] method should be called,\nafter which additional packets might need to be sent on the network:\n\n```rust\n// Timeout expired, handle it.\nconn.on_timeout();\n\n// Send more packets as needed after timeout.\nloop {\n    let (write, send_info) = match conn.send(&mut out) {\n        Ok(v) => v,\n\n        Err(quiche::Error::Done) => {\n            // Done writing.\n            break;\n        },\n\n        Err(e) => {\n            // An error occurred, handle it.\n            break;\n        },\n    };\n\n    socket.send_to(&out[..write], &send_info.to).unwrap();\n}\n```\n\n#### Pacing\n\nIt is recommended that applications [pace] sending of outgoing packets to\navoid creating packet bursts that could cause short-term congestion and\nlosses in the network.\n\nquiche exposes pacing hints for outgoing packets through the [`at`] field\nof the [`SendInfo`] structure that is returned by the [`send()`] method.\nThis field represents the time when a specific packet should be sent into\nthe network.\n\nApplications can use these hints by artificially delaying the sending of\npackets through platform-specific mechanisms (such as the [`SO_TXTIME`]\nsocket option on Linux), or custom methods (for example by using user-space\ntimers).\n\n[pace]: https://datatracker.ietf.org/doc/html/rfc9002#section-7.7\n[`SO_TXTIME`]: https://man7.org/linux/man-pages/man8/tc-etf.8.html\n\n### Sending and receiving stream data\n\nAfter some back and forth, the connection will complete its handshake and\nwill be ready for sending or receiving application data.\n\nData can be sent on a stream by using the [`stream_send()`] method:\n\n```rust\nif conn.is_established() {\n    // Handshake completed, send some data on stream 0.\n    conn.stream_send(0, b\"hello\", true)?;\n}\n```\n\nThe application can check whether there are any readable streams by using\nthe connection's [`readable()`] method, which returns an iterator over all\nthe streams that have outstanding data to read.\n\nThe [`stream_recv()`] method can then be used to retrieve the application\ndata from the readable stream:\n\n```rust\nif conn.is_established() {\n    // Iterate over readable streams.\n    for stream_id in conn.readable() {\n        // Stream is readable, read until there's no more data.\n        while let Ok((read, fin)) = conn.stream_recv(stream_id, &mut buf) {\n            println!(\"Got {} bytes on stream {}\", read, stream_id);\n        }\n    }\n}\n```\n\n### HTTP/3\n\nThe quiche [HTTP/3 module] provides a high level API for sending and\nreceiving HTTP requests and responses on top of the QUIC transport protocol.\n\n[`Config`]: https://docs.quic.tech/quiche/struct.Config.html\n[`set_initial_max_streams_bidi()`]: https://docs.rs/quiche/latest/quiche/struct.Config.html#method.set_initial_max_streams_bidi\n[`set_initial_max_streams_uni()`]: https://docs.rs/quiche/latest/quiche/struct.Config.html#method.set_initial_max_streams_uni\n[`set_initial_max_data()`]: https://docs.rs/quiche/latest/quiche/struct.Config.html#method.set_initial_max_data\n[`set_initial_max_stream_data_bidi_local()`]: https://docs.rs/quiche/latest/quiche/struct.Config.html#method.set_initial_max_stream_data_bidi_local\n[`set_initial_max_stream_data_bidi_remote()`]: https://docs.rs/quiche/latest/quiche/struct.Config.html#method.set_initial_max_stream_data_bidi_remote\n[`set_initial_max_stream_data_uni()`]: https://docs.rs/quiche/latest/quiche/struct.Config.html#method.set_initial_max_stream_data_uni\n[`with_boring_ssl_ctx_builder()`]: https://docs.quic.tech/quiche/struct.Config.html#method.with_boring_ssl_ctx_builder\n[`connect()`]: https://docs.quic.tech/quiche/fn.connect.html\n[`accept()`]: https://docs.quic.tech/quiche/fn.accept.html\n[`recv()`]: https://docs.quic.tech/quiche/struct.Connection.html#method.recv\n[`send()`]: https://docs.quic.tech/quiche/struct.Connection.html#method.send\n[`timeout()`]: https://docs.quic.tech/quiche/struct.Connection.html#method.timeout\n[`on_timeout()`]: https://docs.quic.tech/quiche/struct.Connection.html#method.on_timeout\n[`stream_send()`]: https://docs.quic.tech/quiche/struct.Connection.html#method.stream_send\n[`readable()`]: https://docs.quic.tech/quiche/struct.Connection.html#method.readable\n[`stream_recv()`]: https://docs.quic.tech/quiche/struct.Connection.html#method.stream_recv\n[HTTP/3 module]: https://docs.quic.tech/quiche/h3/index.html\n\nHave a look at the [quiche/examples/] directory for more complete examples on\nhow to use the quiche API, including examples on how to use quiche in C/C++\napplications (see below for more information).\n\n[examples/]: quiche/examples/\n\nCalling quiche from C/C++\n-------------------------\n\nquiche exposes a [thin C API] on top of the Rust API that can be used to more\neasily integrate quiche into C/C++ applications (as well as in other languages\nthat allow calling C APIs via some form of FFI). The C API follows the same\ndesign of the Rust one, modulo the constraints imposed by the C language itself.\n\nWhen running ``cargo build``, a static library called ``libquiche.a`` will be\nbuilt automatically alongside the Rust one. This is fully stand-alone and can\nbe linked directly into C/C++ applications.\n\nNote that in order to enable the FFI API, the ``ffi`` feature must be enabled (it\nis disabled by default), by passing ``--features ffi`` to ``cargo``.\n\n[thin C API]: https://github.com/cloudflare/quiche/blob/master/quiche/include/quiche.h\n\nBuilding\n--------\n\nquiche requires Rust 1.88 or later to build. The latest stable Rust release can\nbe installed using [rustup](https://rustup.rs/).\n\nOnce the Rust build environment is setup, the quiche source code can be fetched\nusing git:\n\n```bash\n $ git clone https://github.com/cloudflare/quiche\n```\n\nand then built using cargo:\n\n```bash\n $ cargo build --examples\n```\n\ncargo can also be used to run the testsuite:\n\n```bash\n $ cargo test\n```\n\nNote that [BoringSSL], which is used to implement QUIC's cryptographic handshake\nbased on TLS, needs to be built and linked to quiche. This is done automatically\nby the [boring-sys] crate when building with cargo, but requires the `cmake`\ncommand to be available during the build process.\n\nOn Windows [NASM](https://www.nasm.us/) is also required. The [official BoringSSL\ndocumentation](https://github.com/google/boringssl/blob/master/BUILDING.md) has\nmore details.\n\nIn alternative you can use your own custom build of BoringSSL by configuring\nthe BoringSSL directory with the ``BORING_BSSL_PATH`` environment variable:\n\n```bash\n $ BORING_BSSL_PATH=\"/path/to/boringssl\" cargo build --examples\n```\n\n[BoringSSL]: https://boringssl.googlesource.com/boringssl/\n[boring-sys]: https://crates.io/crates/boring-sys\n\n##",
   "releases": [
     {
@@ -267,7 +272,7 @@
       "prerelease": false,
       "body": "**Highlights**:\r\n\r\n- Added [`Config::set_max_outstanding_sent_packets()`](https://docs.rs/quiche/0.30.1/quiche/struct.Config.html#method.set_max_outstanding_sent_packets) to configure the maximum number of outstanding sent packets, above which the connection is closed. The default is 22,000 packets.\r\n- Added the `congestion_window_unchecked` congestion control algorithm, behind the non-default `congestion_window_unchecked_available` feature, for deployments that limit transmission outside of quiche. Its fixed congestion window can be set with [`Config::set_unchecked_congestion_window()`](https://docs.rs/quiche/0.30.1/quiche/struct.Config.html#method.set_unchecked_congestion_window).\r\n- Added [`h3::WireErrorCode::DatagramError`](https://docs.rs/quiche/0.30.1/quiche/h3/enum.WireErrorCode.html#variant.DatagramError) for the `H3_DATAGRAM_ERROR` code defined by RFC 9297.\r\n- Fixed several issues in stream FIN, reset and `STOP_SENDING` handling that could hide stream completion, resets or `StreamStopped` errors from the application, or retain stream state until the connection closed. This includes `h3::Connection::poll()` returning `Event::Data` instead of `Event::Reset` when a stream was",
       "downloads": 0,
-      "reactions": 1
+      "reactions": 2
     },
     {
       "name": "📏 0.30.0",
@@ -374,26 +379,7 @@
   ],
   "readmeHtml": "<div id=\"readme\" class=\"md\" data-path=\"README.md\"><article class=\"markdown-body entry-content container-lg\" itemprop=\"text\"><p dir=\"auto\"><a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://github.com/cloudflare/quiche/blob/master/quiche.svg\"><img src=\"https://raw.githubusercontent.com/cloudflare/quiche/master/quiche.svg\" alt=\"quiche\" style=\"max-width: 100%;\"></a></p>\n<p dir=\"auto\"><a href=\"https://crates.io/crates/quiche\" rel=\"nofollow\"><img src=\"https://camo.githubusercontent.com/6be5cd836c3b2862565fd9a7ca616a00d0911b7b4ad63543370ceddbcf10de7b/68747470733a2f2f696d672e736869656c64732e696f2f6372617465732f762f7175696368652e737667\" alt=\"crates.io\" data-canonical-src=\"https://img.shields.io/crates/v/quiche.svg\" style=\"max-width: 100%;\"></a>\n<a href=\"https://docs.rs/quiche\" rel=\"nofollow\"><img src=\"https://camo.githubusercontent.com/990cab2c4e36593a61e9091ab6e610d986063f92560c55cb8ecb6c2e7b2e886d/68747470733a2f2f646f63732e72732f7175696368652f62616467652e737667\" alt=\"docs.rs\" data-canonical-src=\"https://docs.rs/quiche/badge.svg\" style=\"max-width: 100%;\"></a>\n<a href=\"https://opensource.org/licenses/BSD-2-Clause\" rel=\"nofollow\"><img src=\"https://camo.githubusercontent.com/037adeeede430fc5e8607ac9caad477504012b78c57679abb7435f27f0b7471d/68747470733a2f2f696d672e736869656c64732e696f2f6769746875622f6c6963656e73652f636c6f7564666c6172652f7175696368652e737667\" alt=\"license\" data-canonical-src=\"https://img.shields.io/github/license/cloudflare/quiche.svg\" style=\"max-width: 100%;\"></a>\n<a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://camo.githubusercontent.com/7affa9e1a680768fd1db67632e6a598e0cd0375ca793b34fde1982d539a6f9c5/68747470733a2f2f696d672e736869656c64732e696f2f6769746875622f616374696f6e732f776f726b666c6f772f7374617475732f636c6f7564666c6172652f7175696368652f737461626c652e796d6c3f6272616e63683d6d6173746572\"><img src=\"https://camo.githubusercontent.com/7affa9e1a680768fd1db67632e6a598e0cd0375ca793b34fde1982d539a6f9c5/68747470733a2f2f696d672e736869656c64732e696f2f6769746875622f616374696f6e732f776f726b666c6f772f7374617475732f636c6f7564666c6172652f7175696368652f737461626c652e796d6c3f6272616e63683d6d6173746572\" alt=\"build\" data-canonical-src=\"https://img.shields.io/github/actions/workflow/status/cloudflare/quiche/stable.yml?branch=master\" style=\"max-width: 100%;\"></a></p>\n<p dir=\"auto\"><a href=\"https://docs.quic.tech/quiche/\" rel=\"nofollow\">quiche</a> is an implementation of the QUIC transport protocol and HTTP/3 as\nspecified by the <a href=\"https://quicwg.org/\" rel=\"nofollow\">IETF</a>. It provides a low level API for processing QUIC packets\nand handling connection state. The application is responsible for providing I/O\n(e.g. sockets handling) as well as an event loop with support for timers.</p>\n<p dir=\"auto\">For more information on how quiche came about and some insights into its design\nyou can read a <a href=\"https://blog.cloudflare.com/enjoy-a-slice-of-quic-and-rust/\" rel=\"nofollow\">post</a> on Cloudflare's blog that goes into some more detail.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Who uses quiche?</h2></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Cloudflare</h3></div>\n<p dir=\"auto\">quiche powers Cloudflare edge network's <a href=\"https://blog.cloudflare.com/http3-the-past-present-and-future/\" rel=\"nofollow\">HTTP/3 support</a>. The\n<a href=\"https://cloudflare-quic.com\" rel=\"nofollow\">cloudflare-quic.com</a> website can be used for\ntesting and experimentation.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Android</h3></div>\n<p dir=\"auto\">Android's DNS resolver uses quiche to <a href=\"https://security.googleblog.com/2022/07/dns-over-http3-in-android.html\" rel=\"nofollow\">implement DNS over HTTP/3</a>.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">curl</h3></div>\n<p dir=\"auto\">quiche can be <a href=\"https://github.com/curl/curl/blob/master/docs/HTTP3.md#quiche-version\">integrated into curl</a> to provide support for HTTP/3.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Getting Started</h2></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Command-line apps</h3></div>\n<p dir=\"auto\">Before diving into the quiche API, here are a few examples on how to use the\nquiche tools provided as part of the <a href=\"https://github.com/cloudflare/quiche/blob/master/apps/\">quiche-apps</a> crate. These are not\nsuitable for production environments; see <a href=\"#disclaimers-and-notes\">disclaimers and\nnotes</a>.</p>\n<p dir=\"auto\">After cloning the project according to the command mentioned in the <a href=\"#building\">building</a> section, the client can be run as follows:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\" $ cargo run --bin quiche-client -- https://cloudflare-quic.com/\"><pre> $ cargo run --bin quiche-client -- https://cloudflare-quic.com/</pre></div>\n<p dir=\"auto\">while the server can be run as follows:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\" $ cargo run --bin quiche-server -- --cert apps/src/bin/cert.crt --key apps/src/bin/cert.key\"><pre> $ cargo run --bin quiche-server -- --cert apps/src/bin/cert.crt --key apps/src/bin/cert.key</pre></div>\n<p dir=\"auto\">(note that the certificate provided is self-signed and should not be used in\nproduction)</p>\n<p dir=\"auto\">Use the <code>--help</code> command-line flag to get a more detailed description of each\ntool's options.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Configuring connections</h3></div>\n<p dir=\"auto\">The first step in establishing a QUIC connection using quiche is creating a\n<a href=\"https://docs.quic.tech/quiche/struct.Config.html\" rel=\"nofollow\"><code>Config</code></a> object:</p>\n<div class=\"highlight highlight-source-rust notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"let mut config = quiche::Config::new(quiche::PROTOCOL_VERSION)?;\nconfig.set_application_protos(&amp;[b&quot;example-proto&quot;]);\n\n// Additional configuration specific to application and use case...\"><pre><span class=\"pl-k\">let</span> <span class=\"pl-k\">mut</span> config = quiche<span class=\"pl-kos\">::</span><span class=\"pl-smi\">Config</span><span class=\"pl-kos\">::</span><span class=\"pl-en\">new</span><span class=\"pl-kos\">(</span>quiche<span class=\"pl-kos\">::</span><span class=\"pl-v\">PROTOCOL_VERSION</span><span class=\"pl-kos\">)</span>?<span class=\"pl-kos\">;</span>\nconfig<span class=\"pl-kos\">.</span><span class=\"pl-en\">set_application_protos</span><span class=\"pl-kos\">(</span><span class=\"pl-c1\">&amp;</span><span class=\"pl-kos\">[</span><span class=\"pl-s\">b\"example-proto\"</span><span class=\"pl-kos\">]</span><span class=\"pl-kos\">)</span><span class=\"pl-kos\">;</span>\n\n<span class=\"pl-c\">// Additional configuration specific to application and use case...</span></pre></div>\n<p dir=\"auto\">The <a href=\"https://docs.quic.tech/quiche/struct.Config.html\" rel=\"nofollow\"><code>Config</code></a> object controls important aspects of the QUIC connection such\nas QUIC version, ALPN IDs, flow control, congestion control, idle timeout\nand other properties or features.</p>\n<p dir=\"auto\">QUIC is a general-purpose transport protocol and there are several\nconfiguration properties where there is no reasonable default value. For\nexample, the permitted number of concurrent streams of any particular type\nis dependent on the application running over QUIC, and other use-case\nspecific concerns.</p>\n<p dir=\"auto\">quiche defaults several properties to zero, applications most likely need\nto set these to something else to satisfy their needs using the following:</p>\n<ul dir=\"auto\">\n<li><a href=\"https://docs.rs/quiche/latest/quiche/struct.Config.html#method.set_initial_max_streams_bidi\" rel=\"nofollow\"><code>set_initial_max_streams_bidi()</code></a></li>\n<li><a href=\"https://docs.rs/quiche/latest/quiche/struct.Config.html#method.set_initial_max_streams_uni\" rel=\"nofollow\"><code>set_initial_max_streams_uni()</code></a></li>\n<li><a href=\"https://docs.rs/quiche/latest/quiche/struct.Config.html#method.set_initial_max_data\" rel=\"nofollow\"><code>set_initial_max_data()</code></a></li>\n<li><a href=\"https://docs.rs/quiche/latest/quiche/struct.Config.html#method.set_initial_max_stream_data_bidi_local\" rel=\"nofollow\"><code>set_initial_max_stream_data_bidi_local()</code></a></li>\n<li><a href=\"https://docs.rs/quiche/latest/quiche/struct.Config.html#method.set_initial_max_stream_data_bidi_remote\" rel=\"nofollow\"><code>set_initial_max_stream_data_bidi_remote()</code></a></li>\n<li><a href=\"https://docs.rs/quiche/latest/quiche/struct.Config.html#method.set_initial_max_stream_data_uni\" rel=\"nofollow\"><code>set_initial_max_stream_data_uni()</code></a></li>\n</ul>\n<p dir=\"auto\"><a href=\"https://docs.quic.tech/quiche/struct.Config.html\" rel=\"nofollow\"><code>Config</code></a> also holds TLS configuration. This can be changed by mutators on\nthe an existing object, or by constructing a TLS context manually and\ncreating a configuration using <a href=\"https://docs.quic.tech/quiche/struct.Config.html#method.with_boring_ssl_ctx_builder\" rel=\"nofollow\"><code>with_boring_ssl_ctx_builder()</code></a>.</p>\n<p dir=\"auto\">A configuration object can be shared among multiple connections.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Connection setup</h3></div>\n<p dir=\"auto\">On the client-side the <a href=\"https://docs.quic.tech/quiche/fn.connect.html\" rel=\"nofollow\"><code>connect()</code></a> utility function can be used to create\na new connection, while <a href=\"https://docs.quic.tech/quiche/fn.accept.html\" rel=\"nofollow\"><code>accept()</code></a> is for servers:</p>\n<div class=\"highlight highlight-source-rust notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"// Client connection.\nlet conn = quiche::connect(Some(&amp;server_name), &amp;scid, local, peer, &amp;mut config)?;\n\n// Server connection.\nlet conn = quiche::accept(&amp;scid, None, local, peer, &amp;mut config)?;\"><pre><span class=\"pl-c\">// Client connection.</span>\n<span class=\"pl-k\">let</span> conn = quiche<span class=\"pl-kos\">::</span><span class=\"pl-en\">connect</span><span class=\"pl-kos\">(</span><span class=\"pl-en\">Some</span><span class=\"pl-kos\">(</span><span class=\"pl-c1\">&amp;</span>server_name<span class=\"pl-kos\">)</span><span class=\"pl-kos\">,</span> <span class=\"pl-c1\">&amp;</span>scid<span class=\"pl-kos\">,</span> local<span class=\"pl-kos\">,</span> peer<span class=\"pl-kos\">,</span> <span class=\"pl-c1\">&amp;</span><span class=\"pl-k\">mut</span> config<span class=\"pl-kos\">)</span>?<span class=\"pl-kos\">;</span>\n\n<span class=\"pl-c\">// Server connection.</span>\n<span class=\"pl-k\">let</span> conn = quiche<span class=\"pl-kos\">::</span><span class=\"pl-en\">accept</span><span class=\"pl-kos\">(</span><span class=\"pl-c1\">&amp;</span>scid<span class=\"pl-kos\">,</span> <span class=\"pl-v\">None</span><span class=\"pl-kos\">,</span> local<span class=\"pl-kos\">,</span> peer<span class=\"pl-kos\">,</span> <span class=\"pl-c1\">&amp;</span><span class=\"pl-k\">mut</span> config<span class=\"pl-kos\">)</span>?<span class=\"pl-kos\">;</span></pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Handling incoming packets</h3></div>\n<p dir=\"auto\">Using the connection's <a href=\"https://docs.quic.tech/quiche/struct.Connection.html#method.recv\" rel=\"nofollow\"><code>recv()</code></a> method the application can process\nincoming packets that belong to that connection from the network:</p>\n<div class=\"highlight highlight-source-rust notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"let to = socket.local_addr().unwrap();\n\nloop {\n    let (read, from) = socket.recv_from(&amp;mut buf).unwrap();\n\n    let recv_info = quiche::RecvInfo { from, to };\n\n    let read = match conn.recv(&amp;mut buf[..read], recv_info) {\n        Ok(v) =&gt; v,\n\n        Err(e) =&gt; {\n            // An error occurred, handle it.\n            break;\n        },\n    };\n}\"><pre><span class=\"pl-k\">let</span> to = socket<span class=\"pl-kos\">.</span><span class=\"pl-en\">local_addr</span><span class=\"pl-kos\">(</span><span class=\"pl-kos\">)</span><span class=\"pl-kos\">.</span><span class=\"pl-en\">unwrap</span><span class=\"pl-kos\">(</span><span class=\"pl-kos\">)</span><span class=\"pl-kos\">;</span>\n\n<span class=\"pl-k\">loop</span> <span class=\"pl-kos\">{</span>\n    <span class=\"pl-k\">let</span> <span class=\"pl-kos\">(</span>read<span class=\"pl-kos\">,</span> from<span class=\"pl-kos\">)</span> = socket<span class=\"pl-kos\">.</span><span class=\"pl-en\">recv_from</span><span class=\"pl-kos\">(</span><span class=\"pl-c1\">&amp;</span><span class=\"pl-k\">mut</span> buf<span class=\"pl-kos\">)</span><span class=\"pl-kos\">.</span><span class=\"pl-en\">unwrap</span><span class=\"pl-kos\">(</span><span class=\"pl-kos\">)</span><span class=\"pl-kos\">;</span>\n\n    <span class=\"pl-k\">let</span> recv_info = quiche<span class=\"pl-kos\">::</span><span class=\"pl-smi\">RecvInfo</span> <span class=\"pl-kos\">{</span> from<span class=\"pl-kos\">,</span> to <span class=\"pl-kos\">}</span><span class=\"pl-kos\">;</span>\n\n    <span class=\"pl-k\">let</span> read = <span class=\"pl-k\">match</span> conn<span class=\"pl-kos\">.</span><span class=\"pl-en\">recv</span><span class=\"pl-kos\">(</span><span class=\"pl-c1\">&amp;</span><span class=\"pl-k\">mut</span> buf<span class=\"pl-kos\">[</span>..read<span class=\"pl-kos\">]</span><span class=\"pl-kos\">,</span> recv_info<span class=\"pl-kos\">)</span> <span class=\"pl-kos\">{</span>\n        <span class=\"pl-v\">Ok</span><span class=\"pl-kos\">(</span>v<span class=\"pl-kos\">)</span> =&gt; v<span class=\"pl-kos\">,</span>\n\n        <span class=\"pl-v\">Err</span><span class=\"pl-kos\">(</span>e<span class=\"pl-kos\">)</span> =&gt; <span class=\"pl-kos\">{</span>\n            <span class=\"pl-c\">// An error occurred, handle it.</span>\n            <span class=\"pl-k\">break</span><span class=\"pl-kos\">;</span>\n        <span class=\"pl-kos\">}</span><span class=\"pl-kos\">,</span>\n    <span class=\"pl-kos\">}</span><span class=\"pl-kos\">;</span>\n<span class=\"pl-kos\">}</span></pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Generating outgoing packets</h3></div>\n<p dir=\"auto\">Outgoing packet are generated using the connection's <a href=\"https://docs.quic.tech/quiche/struct.Connection.html#method.send\" rel=\"nofollow\"><code>send()</code></a> method\ninstead:</p>\n<div class=\"highlight highlight-source-rust notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"loop {\n    let (write, send_info) = match conn.send(&amp;mut out) {\n        Ok(v) =&gt; v,\n\n        Err(quiche::Error::Done) =&gt; {\n            // Done writing.\n            break;\n        },\n\n        Err(e) =&gt; {\n            // An error occurred, handle it.\n            break;\n        },\n    };\n\n    socket.send_to(&amp;out[..write], &amp;send_info.to).unwrap();\n}\"><pre><span class=\"pl-k\">loop</span> <span class=\"pl-kos\">{</span>\n    <span class=\"pl-k\">let</span> <span class=\"pl-kos\">(</span>write<span class=\"pl-kos\">,</span> send_info<span class=\"pl-kos\">)</span> = <span class=\"pl-k\">match</span> conn<span class=\"pl-kos\">.</span><span class=\"pl-en\">send</span><span class=\"pl-kos\">(</span><span class=\"pl-c1\">&amp;</span><span class=\"pl-k\">mut</span> out<span class=\"pl-kos\">)</span> <span class=\"pl-kos\">{</span>\n        <span class=\"pl-v\">Ok</span><span class=\"pl-kos\">(</span>v<span class=\"pl-kos\">)</span> =&gt; v<span class=\"pl-kos\">,</span>\n\n        <span class=\"pl-v\">Err</span><span class=\"pl-kos\">(</span>quiche<span class=\"pl-kos\">::</span><span class=\"pl-smi\">Error</span><span class=\"pl-kos\">::</span><span class=\"pl-v\">Done</span><span class=\"pl-kos\">)</span> =&gt; <span class=\"pl-kos\">{</span>\n            <span class=\"pl-c\">// Done writing.</span>\n            <span class=\"pl-k\">break</span><span class=\"pl-kos\">;</span>\n        <span class=\"pl-kos\">}</span><span class=\"pl-kos\">,</span>\n\n        <span class=\"pl-v\">Err</span><span class=\"pl-kos\">(</span>e<span class=\"pl-kos\">)</span> =&gt; <span class=\"pl-kos\">{</span>\n            <span class=\"pl-c\">// An error occurred, handle it.</span>\n            <span class=\"pl-k\">break</span><span class=\"pl-kos\">;</span>\n        <span class=\"pl-kos\">}</span><span class=\"pl-kos\">,</span>\n    <span class=\"pl-kos\">}</span><span class=\"pl-kos\">;</span>\n\n    socket<span class=\"pl-kos\">.</span><span class=\"pl-en\">send_to</span><span class=\"pl-kos\">(</span><span class=\"pl-c1\">&amp;</span>out<span class=\"pl-kos\">[</span>..write<span class=\"pl-kos\">]</span><span class=\"pl-kos\">,</span> <span class=\"pl-c1\">&amp;</span>send_info<span class=\"pl-kos\">.</span><span class=\"pl-c1\">to</span><span class=\"pl-kos\">)</span><span class=\"pl-kos\">.</span><span class=\"pl-en\">unwrap</span><span class=\"pl-kos\">(</span><span class=\"pl-kos\">)</span><span class=\"pl-kos\">;</span>\n<span class=\"pl-kos\">}</span></pre></div>\n<p dir=\"auto\">When packets are sent, the application is responsible for maintaining a\ntimer to react to time-based connection events. The timer expiration can be\nobtained using the connection's <a href=\"https://docs.quic.tech/quiche/struct.Connection.html#method.timeout\" rel=\"nofollow\"><code>timeout()</code></a> method.</p>\n<div class=\"highlight highlight-source-rust notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"let timeout = conn.timeout();\"><pre><span class=\"pl-k\">let</span> timeout = conn<span class=\"pl-kos\">.</span><span class=\"pl-en\">timeout</span><span class=\"pl-kos\">(</span><span class=\"pl-kos\">)</span><span class=\"pl-kos\">;</span></pre></div>\n<p dir=\"auto\">The application is responsible for providing a timer implementation, which\ncan be specific to the operating system or networking framework used. When\na timer expires, the connection's <a href=\"https://docs.quic.tech/quiche/struct.Connection.html#method.on_timeout\" rel=\"nofollow\"><code>on_timeout()</code></a> method should be called,\nafter which additional packets might need to be sent on the network:</p>\n<div class=\"highlight highlight-source-rust notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"// Timeout expired, handle it.\nconn.on_timeout();\n\n// Send more packets as needed after timeout.\nloop {\n    let (write, send_info) = match conn.send(&amp;mut out) {\n        Ok(v) =&gt; v,\n\n        Err(quiche::Error::Done) =&gt; {\n            // Done writing.\n            break;\n        },\n\n        Err(e) =&gt; {\n            // An error occurred, handle it.\n            break;\n        },\n    };\n\n    socket.send_to(&amp;out[..write], &amp;send_info.to).unwrap();\n}\"><pre><span class=\"pl-c\">// Timeout expired, handle it.</span>\nconn<span class=\"pl-kos\">.</span><span class=\"pl-en\">on_timeout</span><span class=\"pl-kos\">(</span><span class=\"pl-kos\">)</span><span class=\"pl-kos\">;</span>\n\n<span class=\"pl-c\">// Send more packets as needed after timeout.</span>\n<span class=\"pl-k\">loop</span> <span class=\"pl-kos\">{</span>\n    <span class=\"pl-k\">let</span> <span class=\"pl-kos\">(</span>write<span class=\"pl-kos\">,</span> send_info<span class=\"pl-kos\">)</span> = <span class=\"pl-k\">match</span> conn<span class=\"pl-kos\">.</span><span class=\"pl-en\">send</span><span class=\"pl-kos\">(</span><span class=\"pl-c1\">&amp;</span><span class=\"pl-k\">mut</span> out<span class=\"pl-kos\">)</span> <span class=\"pl-kos\">{</span>\n        <span class=\"pl-v\">Ok</span><span class=\"pl-kos\">(</span>v<span class=\"pl-kos\">)</span> =&gt; v<span class=\"pl-kos\">,</span>\n\n        <span class=\"pl-v\">Err</span><span class=\"pl-kos\">(</span>quiche<span class=\"pl-kos\">::</span><span class=\"pl-smi\">Error</span><span class=\"pl-kos\">::</span><span class=\"pl-v\">Done</span><span class=\"pl-kos\">)</span> =&gt; <span class=\"pl-kos\">{</span>\n            <span class=\"pl-c\">// Done writing.</span>\n            <span class=\"pl-k\">break</span><span class=\"pl-kos\">;</span>\n        <span class=\"pl-kos\">}</span><span class=\"pl-kos\">,</span>\n\n        <span class=\"pl-v\">Err</span><span class=\"pl-kos\">(</span>e<span class=\"pl-kos\">)</span> =&gt; <span class=\"pl-kos\">{</span>\n            <span class=\"pl-c\">// An error occurred, handle it.</span>\n            <span class=\"pl-k\">break</span><span class=\"pl-kos\">;</span>\n        <span class=\"pl-kos\">}</span><span class=\"pl-kos\">,</span>\n    <span class=\"pl-kos\">}</span><span class=\"pl-kos\">;</span>\n\n    socket<span class=\"pl-kos\">.</span><span class=\"pl-en\">send_to</span><span class=\"pl-kos\">(</span><span class=\"pl-c1\">&amp;</span>out<span class=\"pl-kos\">[</span>..write<span class=\"pl-kos\">]</span><span class=\"pl-kos\">,</span> <span class=\"pl-c1\">&amp;</span>send_info<span class=\"pl-kos\">.</span><span class=\"pl-c1\">to</span><span class=\"pl-kos\">)</span><span class=\"pl-kos\">.</span><span class=\"pl-en\">unwrap</span><span class=\"pl-kos\">(</span><span class=\"pl-kos\">)</span><span class=\"pl-kos\">;</span>\n<span class=\"pl-kos\">}</span></pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h4 class=\"heading-element\" dir=\"auto\">Pacing</h4></div>\n<p dir=\"auto\">It is recommended that applications <a href=\"https://datatracker.ietf.org/doc/html/rfc9002#section-7.7\" rel=\"nofollow\">pace</a> sending of outgoing packets to\navoid creating packet bursts that could cause short-term congestion and\nlosses in the network.</p>\n<p dir=\"auto\">quiche exposes pacing hints for outgoing packets through the [<code>at</code>] field\nof the [<code>SendInfo</code>] structure that is returned by the <a href=\"https://docs.quic.tech/quiche/struct.Connection.html#method.send\" rel=\"nofollow\"><code>send()</code></a> method.\nThis field represents the time when a specific packet should be sent into\nthe network.</p>\n<p dir=\"auto\">Applications can use these hints by artificially delaying the sending of\npackets through platform-specific mechanisms (such as the <a href=\"https://man7.org/linux/man-pages/man8/tc-etf.8.html\" rel=\"nofollow\"><code>SO_TXTIME</code></a>\nsocket option on Linux), or custom methods (for example by using user-space\ntimers).</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Sending and receiving stream data</h3></div>\n<p dir=\"auto\">After some back and forth, the connection will complete its handshake and\nwill be ready for sending or receiving application data.</p>\n<p dir=\"auto\">Data can be sent on a stream by using the <a href=\"https://docs.quic.tech/quiche/struct.Connection.html#method.stream_send\" rel=\"nofollow\"><code>stream_send()</code></a> method:</p>\n<div class=\"highlight highlight-source-rust notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"if conn.is_established() {\n    // Handshake completed, send some data on stream 0.\n    conn.stream_send(0, b&quot;hello&quot;, true)?;\n}\"><pre><span class=\"pl-k\">if</span> conn<span class=\"pl-kos\">.</span><span class=\"pl-en\">is_established</span><span class=\"pl-kos\">(</span><span class=\"pl-kos\">)</span> <span class=\"pl-kos\">{</span>\n    <span class=\"pl-c\">// Handshake completed, send some data on stream 0.</span>\n    conn<span class=\"pl-kos\">.</span><span class=\"pl-en\">stream_send</span><span class=\"pl-kos\">(</span><span class=\"pl-c1\">0</span><span class=\"pl-kos\">,</span> <span class=\"pl-s\">b\"hello\"</span><span class=\"pl-kos\">,</span> <span class=\"pl-c1\">true</span><span class=\"pl-kos\">)</span>?<span class=\"pl-kos\">;</span>\n<span class=\"pl-kos\">}</span></pre></div>\n<p dir=\"auto\">The application can check whether there are any readable streams by using\nthe connection's <a href=\"https://docs.quic.tech/quiche/struct.Connection.html#method.readable\" rel=\"nofollow\"><code>readable()</code></a> method, which returns an iterator over all\nthe streams that have outstanding data to read.</p>\n<p dir=\"auto\">The <a href=\"https://docs.quic.tech/quiche/struct.Connection.html#method.stream_recv\" rel=\"nofollow\"><code>stream_recv()</code></a> method can then be used to retrieve the application\ndata from the readable stream:</p>\n<div class=\"highlight highlight-source-rust notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"if conn.is_established() {\n    // Iterate over readable streams.\n    for stream_id in conn.readable() {\n        // Stream is readable, read until there's no more data.\n        while let Ok((read, fin)) = conn.stream_recv(stream_id, &amp;mut buf) {\n            println!(&quot;Got {} bytes on stream {}&quot;, read, stream_id);\n        }\n    }\n}\"><pre><span class=\"pl-k\">if</span> conn<span class=\"pl-kos\">.</span><span class=\"pl-en\">is_established</span><span class=\"pl-kos\">(</span><span class=\"pl-kos\">)</span> <span class=\"pl-kos\">{</span>\n    <span class=\"pl-c\">// Iterate over readable streams.</span>\n    <span class=\"pl-k\">for</span> stream_id <span class=\"pl-k\">in</span> conn<span class=\"pl-kos\">.</span><span class=\"pl-en\">readable</span><span class=\"pl-kos\">(</span><span class=\"pl-kos\">)</span> <span class=\"pl-kos\">{</span>\n        <span class=\"pl-c\">// Stream is readable, read until there's no more data.</span>\n        <span class=\"pl-k\">while</span> <span class=\"pl-k\">let</span> <span class=\"pl-v\">Ok</span><span class=\"pl-kos\">(</span><span class=\"pl-kos\">(</span>read<span class=\"pl-kos\">,</span> fin<span class=\"pl-kos\">)</span><span class=\"pl-kos\">)</span> = conn<span class=\"pl-kos\">.</span><span class=\"pl-en\">stream_recv</span><span class=\"pl-kos\">(</span>stream_id<span class=\"pl-kos\">,</span> <span class=\"pl-c1\">&amp;</span><span class=\"pl-k\">mut</span> buf<span class=\"pl-kos\">)</span> <span class=\"pl-kos\">{</span>\n            <span class=\"pl-en\">println</span><span class=\"pl-en\">!</span><span class=\"pl-kos\">(</span><span class=\"pl-s\">\"Got {} bytes on stream {}\"</span><span class=\"pl-kos\">,</span> read<span class=\"pl-kos\">,</span> stream_id<span class=\"pl-kos\">)</span><span class=\"pl-kos\">;</span>\n        <span class=\"pl-kos\">}</span>\n    <span class=\"pl-kos\">}</span>\n<span class=\"pl-kos\">}</span></pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">HTTP/3</h3></div>\n<p dir=\"auto\">The quiche <a href=\"https://docs.quic.tech/quiche/h3/index.html\" rel=\"nofollow\">HTTP/3 module</a> provides a high level API for sending and\nreceiving HTTP requests and responses on top of the QUIC transport protocol.</p>\n<p dir=\"auto\">Have a look at the [quiche/examples/] directory for more complete examples on\nhow to use the quiche API, including examples on how to use quiche in C/C++\napplications (see below for more information).</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Calling quiche from C/C++</h2></div>\n<p dir=\"auto\">quiche exposes a <a href=\"https://github.com/cloudflare/quiche/blob/master/quiche/include/quiche.h\">thin C API</a> on top of the Rust API that can be used to more\neasily integrate quiche into C/C++ applications (as well as in other languages\nthat allow calling C APIs via some form of FFI). The C API follows the same\ndesign of the Rust one, modulo the constraints imposed by the C language itself.</p>\n<p dir=\"auto\">When running <code>cargo build</code>, a static library called <code>libquiche.a</code> will be\nbuilt automatically alongside the Rust one. This is fully stand-alone and can\nbe linked directly into C/C++ applications.</p>\n<p dir=\"auto\">Note that in order to enable the FFI API, the <code>ffi</code> feature must be enabled (it\nis disabled by default), by passing <code>--features ffi</code> to <code>cargo</code>.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Building</h2></div>\n<p dir=\"auto\">quiche requires Rust 1.88 or later to build. The latest stable Rust release can\nbe installed using <a href=\"https://rustup.rs/\" rel=\"nofollow\">rustup</a>.</p>\n<p dir=\"auto\">Once the Rust build environment is setup, the quiche source code can be fetched\nusing git:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\" $ git clone https://github.com/cloudflare/quiche\"><pre> $ git clone https://github.com/cloudflare/quiche</pre></div>\n<p dir=\"auto\">and then built using cargo:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\" $ cargo build --examples\"><pre> $ cargo build --examples</pre></div>\n<p dir=\"auto\">cargo can also be used to run the testsuite:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\" $ cargo test\"><pre> $ cargo <span class=\"pl-c1\">test</span></pre></div>\n<p dir=\"auto\">Note that <a href=\"https://boringssl.googlesource.com/boringssl/\" rel=\"nofollow\">BoringSSL</a>, which is used to implement QUIC's cryptographic handshake\nbased on TLS, needs to be built and linked to quiche. This is done automatically\nby the <a href=\"https://crates.io/crates/boring-sys\" rel=\"nofollow\">boring-sys</a> crate when building with cargo, but requires the <code>cmake</code>\ncommand to be available during the build process.</p>\n<p dir=\"auto\">On Windows <a href=\"https://www.nasm.us/\" rel=\"nofollow\">NASM</a> is also required. The <a href=\"https://github.com/google/boringssl/blob/master/BUILDING.md\">official BoringSSL\ndocumentation</a> has\nmore details.</p>\n<p dir=\"auto\">In alternative you can use your own custom build of BoringSSL by configuring\nthe BoringSSL directory with the <code>BORING_BSSL_PATH</code> environment variable:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\" $ BORING_BSSL_PATH=&quot;/path/to/boringssl&quot; cargo build --examples\"><pre> $ BORING_BSSL_PATH=<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>/path/to/boringssl<span class=\"pl-pds\">\"</span></span> cargo build --examples</pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Building for Android</h3></div>\n<p dir=\"auto\">Building quiche for Android (NDK version 19 or higher, 21 recommended), can be\ndone using <a href=\"https://docs.rs/crate/cargo-ndk\" rel=\"nofollow\">cargo-ndk</a> (v2.0 or later).</p>\n<p dir=\"auto\">First the <a href=\"https://developer.android.com/ndk\" rel=\"nofollow\">Android NDK</a> needs to be installed, either using Android Studio or\ndirectly, and the <code>ANDROID_NDK_HOME</code> environment variable needs to be set to the\nNDK installation path, e.g.:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\" $ export ANDROID_NDK_HOME=/usr/local/share/android-ndk\"><pre> $ <span class=\"pl-k\">export</span> ANDROID_NDK_HOME=/usr/local/share/android-ndk</pre></div>\n<p dir=\"auto\">Then the Rust toolchain for the Android architectures needed can be installed as\nfollows:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\" $ rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android\"><pre> $ rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android</pre></div>\n<p dir=\"auto\">Note that the minimum API level is 21 for all target architectures.</p>\n<p dir=\"auto\"><a href=\"https://docs.rs/crate/cargo-ndk\" rel=\"nofollow\">cargo-ndk</a> (v2.0 or later) also needs to be installed:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\" $ cargo install cargo-ndk\"><pre> $ cargo install cargo-ndk</pre></div>\n<p dir=\"auto\">Finally the quiche library can be built using the following procedure. Note that\nthe <code>-t &lt;architecture&gt;</code> and <code>-p &lt;NDK version&gt;</code> options are mandatory.</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\" $ cargo ndk -t arm64-v8a -p 21 -- build --features ffi\"><pre> $ cargo ndk -t arm64-v8a -p 21 -- build --features ffi</pre></div>\n<p dir=\"auto\">See <a href=\"https://github.com/cloudflare/quiche/blob/master/tools/android/build_android_ndk19.sh\">build_android_ndk19.sh</a> for more information.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Building for iOS</h3></div>\n<p dir=\"auto\">To build quiche for iOS, you need the following:</p>\n<ul dir=\"auto\">\n<li>Install Xcode command-line tools. You can install them with Xcode or with the\nfollowing command:</li>\n</ul>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\" $ xcode-select --install\"><pre> $ xcode-select --install</pre></div>\n<ul dir=\"auto\">\n<li>Install the Rust toolchain for iOS architectures:</li>\n</ul>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\" $ rustup target add aarch64-apple-ios x86_64-apple-ios\"><pre> $ rustup target add aarch64-apple-ios x86_64-apple-ios</pre></div>\n<ul dir=\"auto\">\n<li>Install <code>cargo-lipo</code>:</li>\n</ul>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\" $ cargo install cargo-lipo\"><pre> $ cargo install cargo-lipo</pre></div>\n<p dir=\"auto\">To build libquiche, run the following command:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\" $ cargo lipo --features ffi\"><pre> $ cargo lipo --features ffi</pre></div>\n<p dir=\"auto\">or</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\" $ cargo lipo --features ffi --release\"><pre> $ cargo lipo --features ffi --release</pre></div>\n<p dir=\"auto\">iOS build is tested in Xcode 10.1 and Xcode 11.2.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Building Docker images</h3></div>\n<p dir=\"auto\">In order to build the Docker images, simply run the following command:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\" $ make docker-build\"><pre> $ make docker-build</pre></div>\n<p dir=\"auto\">You can find the quiche Docker images on the following Docker Hub repositories:</p>\n<ul dir=\"auto\">\n<li><a href=\"https://hub.docker.com/repository/docker/cloudflare/quiche\" rel=\"nofollow\">cloudflare/quiche</a></li>\n<li><a href=\"https://hub.docker.com/repository/docker/cloudflare/quiche-qns\" rel=\"nofollow\">cloudflare/quiche-qns</a></li>\n</ul>\n<p dir=\"auto\">The <code>latest</code> tag will be updated whenever quiche master branch updates.</p>\n<p dir=\"auto\"><strong>cloudflare/quiche</strong></p>\n<p dir=\"auto\">Provides a server and client installed in /usr/local/bin.</p>\n<p dir=\"auto\"><strong>cloudflare/quiche-qns</strong></p>\n<p dir=\"auto\">Provides the script to test quiche within the <a href=\"https://github.com/marten-seemann/quic-interop-runner\">quic-interop-runner</a>.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Disclaimers and Notes</h2></div>\n<p dir=\"auto\"><g-emoji class=\"g-emoji\" alias=\"warning\">⚠️</g-emoji> This repository includes a number of client and server example\napplications that are provided to demonstrate simple usage of the quiche library\nAPI. They are not intended to be used in production environments; no\nperformance, security or reliability guarantees are provided.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Copyright</h2></div>\n<p dir=\"auto\">Copyright (C) 2018-2019, Cloudflare, Inc.</p>\n<p dir=\"auto\">See <a href=\"https://github.com/cloudflare/quiche/tree/master/COPYING\">COPYING</a> for the license.</p>\n</article></div>",
   "firstCommitAt": "2018-10-16T20:08:00Z",
-  "recentIssues": [
-    {
-      "number": 2895,
-      "title": "humantime is unmaintained",
-      "url": "https://github.com/cloudflare/quiche/issues/2895",
-      "createdAt": "2026-11-17T17:01:57Z",
-      "comments": 0,
-      "labels": [],
-      "author": "larseggert"
-    },
-    {
-      "number": 2887,
-      "title": "Fix: misleading inline comments for range_buf.rs",
-      "url": "https://github.com/cloudflare/quiche/issues/2887",
-      "createdAt": "2026-11-12T11:32:21Z",
-      "comments": 0,
-      "labels": [],
-      "author": "EnteRente"
-    }
-  ],
+  "recentIssues": [],
   "punchCard": [
     {
       "day": 0,
@@ -588,7 +574,7 @@
     {
       "day": 1,
       "hour": 14,
-      "commits": 37
+      "commits": 38
     },
     {
       "day": 1,
@@ -683,7 +669,7 @@
     {
       "day": 2,
       "hour": 9,
-      "commits": 12
+      "commits": 13
     },
     {
       "day": 2,
@@ -813,7 +799,7 @@
     {
       "day": 3,
       "hour": 11,
-      "commits": 25
+      "commits": 26
     },
     {
       "day": 3,
@@ -898,7 +884,7 @@
     {
       "day": 4,
       "hour": 4,
-      "commits": 1
+      "commits": 2
     },
     {
       "day": 4,
@@ -953,7 +939,7 @@
     {
       "day": 4,
       "hour": 15,
-      "commits": 55
+      "commits": 56
     },
     {
       "day": 4,
@@ -1236,13 +1222,53 @@
       "commits": 5
     }
   ],
-  "contributorCount": 158,
+  "contributorCount": 161,
   "participation": {
-    "all": 316,
+    "all": 320,
     "owner": 0,
-    "community": 316
+    "community": 320
   },
   "recentCommits": [
+    {
+      "sha": "499e8a2",
+      "message": "qlog: replace humantime with jiff",
+      "url": "https://github.com/cloudflare/quiche/commit/499e8a28828880b43b9c1b4d4a8f9a85c5a98e39",
+      "date": "2026-11-17T17:17:27Z",
+      "author": "larseggert",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/200328?v=4"
+    },
+    {
+      "sha": "e42e7f6",
+      "message": "recovery: reset the PTO backoff when a packet number space is discarded",
+      "url": "https://github.com/cloudflare/quiche/commit/e42e7f613a562b3aad233d2083b23a76e105a7ef",
+      "date": "2026-11-26T09:34:22Z",
+      "author": "arpitjain099",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/3242828?v=4"
+    },
+    {
+      "sha": "a85e747",
+      "message": "defer PING-only packets too short for header protection",
+      "url": "https://github.com/cloudflare/quiche/commit/a85e74704138e2d07ef84bf841c38f89f8d3f6c1",
+      "date": "2026-11-26T09:34:19Z",
+      "author": "bhavyaKhatri2703",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/174938769?v=4"
+    },
+    {
+      "sha": "ac43c0d",
+      "message": "tokio-quiche: expose the client's original DCID on InitialQuicConnection (#2899)",
+      "url": "https://github.com/cloudflare/quiche/commit/ac43c0d2b292e16eca0483f7af8ece30c8f48320",
+      "date": "2026-11-23T14:05:08Z",
+      "author": "margarida-cf",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/174465435?v=4"
+    },
+    {
+      "sha": "d448b6b",
+      "message": "tokio-quiche: reserve cmsg space for packet info (#2897)",
+      "url": "https://github.com/cloudflare/quiche/commit/d448b6b239652b09e81c8dde883b98cd5827c31f",
+      "date": "2026-11-18T17:34:15Z",
+      "author": "inamdarminaz",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/56728168?v=4"
+    },
     {
       "sha": "c20b8c3",
       "message": "ci: add Semgrep OSS scanning workflow",
@@ -1282,46 +1308,6 @@
       "date": "2026-11-11T00:56:40Z",
       "author": "cf-rhett",
       "avatarUrl": "https://avatars.githubusercontent.com/u/164098248?v=4"
-    },
-    {
-      "sha": "2b88d75",
-      "message": "crypto: zero-initialise AES_KEY before AES_set_encrypt_key",
-      "url": "https://github.com/cloudflare/quiche/commit/2b88d757abd3536eda3dbfc80d4da742d1cff70c",
-      "date": "2026-11-06T23:51:54Z",
-      "author": "PSUdaemon",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/1149361?v=4"
-    },
-    {
-      "sha": "1128f94",
-      "message": "stream: keep a pending FIN schedulable after data is acknowledged (#2804)",
-      "url": "https://github.com/cloudflare/quiche/commit/1128f945043c6eceb37e11e1a50600f5b87fd0d6",
-      "date": "2026-11-12T15:57:56Z",
-      "author": "akasakariko",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/148060537?v=4"
-    },
-    {
-      "sha": "c17642b",
-      "message": "h3i: return an error instead of panicking on undecodable HEADERS",
-      "url": "https://github.com/cloudflare/quiche/commit/c17642b29de83328acb603deabaf83f82770f171",
-      "date": "2026-10-24T16:22:20Z",
-      "author": "RaphaelFakhri",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/153192858?v=4"
-    },
-    {
-      "sha": "b05e7c0",
-      "message": "h3: fix GOAWAY ID so clients keep in-flight requests on shutdown",
-      "url": "https://github.com/cloudflare/quiche/commit/b05e7c0ff5e472d57298fd7bae32371a762e118c",
-      "date": "2026-11-12T14:36:31Z",
-      "author": "hargut",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/415705?v=4"
-    },
-    {
-      "sha": "7055f78",
-      "message": "tokio-quiche: fix Windows test builds",
-      "url": "https://github.com/cloudflare/quiche/commit/7055f78a110c6e5697d9c7236e03a342bec7942c",
-      "date": "2026-11-10T16:37:41Z",
-      "author": "ghedo",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/117643?v=4"
     }
   ],
   "fileTree": [
@@ -1448,7 +1434,7 @@
     {
       "name": "Cargo.toml",
       "type": "file",
-      "size": 3605,
+      "size": 3626,
       "url": "https://github.com/cloudflare/quiche/blob/master/Cargo.toml"
     },
     {
@@ -1520,123 +1506,109 @@
   ],
   "workflowRuns": [
     {
-      "name": "Stable",
+      "name": "Bonk",
       "status": "skipped",
-      "url": "https://github.com/cloudflare/quiche/actions/runs/44309966543",
-      "branch": "dependabot/cargo/nix-0.32.0",
-      "updatedAt": "2026-11-18T13:04:19Z"
+      "url": "https://github.com/cloudflare/quiche/actions/runs/46595674586",
+      "branch": "master",
+      "updatedAt": "2026-12-01T07:06:23Z"
     },
     {
       "name": "Semgrep OSS scan",
-      "status": "success",
-      "url": "https://github.com/cloudflare/quiche/actions/runs/44309966381",
-      "branch": "dependabot/cargo/nix-0.32.0",
-      "updatedAt": "2026-11-18T13:05:21Z"
+      "status": "action_required",
+      "url": "https://github.com/cloudflare/quiche/actions/runs/46586421862",
+      "branch": "fix/2860-padding-only-initial",
+      "updatedAt": "2026-12-01T05:54:39Z"
     },
     {
       "name": "Nightly",
-      "status": "skipped",
-      "url": "https://github.com/cloudflare/quiche/actions/runs/44309966354",
-      "branch": "dependabot/cargo/nix-0.32.0",
-      "updatedAt": "2026-11-18T13:04:09Z"
+      "status": "action_required",
+      "url": "https://github.com/cloudflare/quiche/actions/runs/46586421811",
+      "branch": "fix/2860-padding-only-initial",
+      "updatedAt": "2026-12-01T05:54:39Z"
     },
     {
-      "name": "Bonk",
-      "status": "skipped",
-      "url": "https://github.com/cloudflare/quiche/actions/runs/44309966344",
-      "branch": "dependabot/cargo/nix-0.32.0",
-      "updatedAt": "2026-11-18T13:04:09Z"
-    },
-    {
-      "name": "cargo in /fuzz - Update #1714338143",
-      "status": "success",
-      "url": "https://github.com/cloudflare/quiche/actions/runs/44309594418",
-      "branch": "master",
-      "updatedAt": "2026-11-18T13:03:24Z"
-    },
-    {
-      "name": "cargo in /. - Update #1714338141",
-      "status": "success",
-      "url": "https://github.com/cloudflare/quiche/actions/runs/44309594324",
-      "branch": "master",
-      "updatedAt": "2026-11-18T13:05:10Z"
+      "name": "Stable",
+      "status": "action_required",
+      "url": "https://github.com/cloudflare/quiche/actions/runs/46586421803",
+      "branch": "fix/2860-padding-only-initial",
+      "updatedAt": "2026-12-01T05:54:39Z"
     }
   ],
   "recentPulls": [
     {
-      "number": 2898,
-      "title": "build(deps): update nix requirement from 0.31.3 to 0.32.0",
-      "url": "https://github.com/cloudflare/quiche/pull/2898",
+      "number": 2924,
+      "title": "quiche: don't lock peer SCID or record pkt on PADDING-only Initial (#2860)",
+      "url": "https://github.com/cloudflare/quiche/pull/2924",
       "state": "open",
-      "updatedAt": "2026-11-18T13:04:07Z",
-      "author": "dependabot[bot]",
+      "updatedAt": "2026-12-01T05:54:36Z",
+      "author": "pethapixels-create",
       "draft": false
     },
     {
-      "number": 2853,
-      "title": "tokio-quiche: send client Initials from a single task",
-      "url": "https://github.com/cloudflare/quiche/pull/2853",
-      "state": "merged",
-      "updatedAt": "2026-11-18T10:18:49Z",
+      "number": 2923,
+      "title": "streams: don't re-insert collected stream into readable queue",
+      "url": "https://github.com/cloudflare/quiche/pull/2923",
+      "state": "open",
+      "updatedAt": "2026-12-01T05:21:09Z",
+      "author": "pethapixels-create",
+      "draft": false
+    },
+    {
+      "number": 2922,
+      "title": "recovery: apply RFC 9002 §7.2 initial congestion window byte cap",
+      "url": "https://github.com/cloudflare/quiche/pull/2922",
+      "state": "open",
+      "updatedAt": "2026-12-01T04:56:05Z",
+      "author": "pethapixels-create",
+      "draft": false
+    },
+    {
+      "number": 2921,
+      "title": "Cap inbound ACK frame ranges to MAX_ACK_RANGES (#2902)",
+      "url": "https://github.com/cloudflare/quiche/pull/2921",
+      "state": "open",
+      "updatedAt": "2026-12-01T04:18:17Z",
+      "author": "pethapixels-create",
+      "draft": false
+    },
+    {
+      "number": 2913,
+      "title": "tokio-quiche: batch UDP sends and receives on Windows",
+      "url": "https://github.com/cloudflare/quiche/pull/2913",
+      "state": "open",
+      "updatedAt": "2026-12-01T00:32:00Z",
       "author": "cf-rhett",
       "draft": false
     },
     {
-      "number": 2897,
-      "title": "tokio-quiche: reserve cmsg space for packet info",
-      "url": "https://github.com/cloudflare/quiche/pull/2897",
+      "number": 2915,
+      "title": "tokio-quiche: batch UDP sends and receives on macOS",
+      "url": "https://github.com/cloudflare/quiche/pull/2915",
       "state": "open",
-      "updatedAt": "2026-11-18T08:26:27Z",
-      "author": "inamdarminaz",
+      "updatedAt": "2026-11-30T18:18:38Z",
+      "author": "cf-rhett",
       "draft": false
     },
     {
-      "number": 2893,
-      "title": "Add a configurable clock for QUICHE",
-      "url": "https://github.com/cloudflare/quiche/pull/2893",
+      "number": 2920,
+      "title": "qlog-dancer: make the library usable without the CLI",
+      "url": "https://github.com/cloudflare/quiche/pull/2920",
       "state": "open",
-      "updatedAt": "2026-11-18T06:39:41Z",
-      "author": "Aalima201",
+      "updatedAt": "2026-11-30T15:19:47Z",
+      "author": "LPardue",
       "draft": false
     },
     {
-      "number": 2867,
-      "title": "fix(http09): resume partially written request lines",
-      "url": "https://github.com/cloudflare/quiche/pull/2867",
+      "number": 2901,
+      "title": "tokio-quiche: report why a client handshake closed",
+      "url": "https://github.com/cloudflare/quiche/pull/2901",
       "state": "open",
-      "updatedAt": "2026-11-18T05:20:38Z",
-      "author": "aspire488",
+      "updatedAt": "2026-11-30T12:44:35Z",
+      "author": "cf-rhett",
       "draft": false
-    },
-    {
-      "number": 2896,
-      "title": "qlog: replace humantime with jiff",
-      "url": "https://github.com/cloudflare/quiche/pull/2896",
-      "state": "open",
-      "updatedAt": "2026-11-17T17:21:22Z",
-      "author": "larseggert",
-      "draft": false
-    },
-    {
-      "number": 2894,
-      "title": "tokio-quiche: fix dead H3Driver link in README",
-      "url": "https://github.com/cloudflare/quiche/pull/2894",
-      "state": "open",
-      "updatedAt": "2026-11-17T15:15:47Z",
-      "author": "farisbasha",
-      "draft": false
-    },
-    {
-      "number": 2892,
-      "title": "tokio-quiche: reserve cmsg space for packet info",
-      "url": "https://github.com/cloudflare/quiche/pull/2892",
-      "state": "closed",
-      "updatedAt": "2026-11-17T03:33:25Z",
-      "author": "inamdarminaz",
-      "draft": true
     }
   ],
-  "branchCount": 154,
+  "branchCount": 153,
   "tagCount": 149,
   "community": {
     "healthPercentage": 87,
@@ -1646,14 +1618,14 @@
     "hasPullRequestTemplate": false
   },
   "fundingLinks": [],
-  "openIssuesOnly": 201,
-  "openPRs": 204,
+  "openIssuesOnly": 168,
+  "openPRs": 214,
   "releaseCount": 52,
   "discussionsEnabled": false,
   "discussionCount": 0,
   "discussions": [],
-  "closedIssues": 634,
-  "mergedPRs": 1506,
+  "closedIssues": 674,
+  "mergedPRs": 1511,
   "environmentCount": 1,
   "isFork": false,
   "isInOrganization": true,
@@ -1667,14 +1639,6 @@
     "publishedAt": "2026-11-10T11:34:15Z"
   },
   "commitActivity": [
-    {
-      "week": "2025-11-23",
-      "commits": 0
-    },
-    {
-      "week": "2025-11-30",
-      "commits": 7
-    },
     {
       "week": "2025-12-07",
       "commits": 6
@@ -1873,66 +1837,18 @@
     },
     {
       "week": "2026-11-15",
+      "commits": 2
+    },
+    {
+      "week": "2026-11-22",
+      "commits": 3
+    },
+    {
+      "week": "2026-11-29",
       "commits": 0
     }
   ],
   "contributionDays": [
-    {
-      "date": "2025-11-23",
-      "count": 0
-    },
-    {
-      "date": "2025-11-24",
-      "count": 0
-    },
-    {
-      "date": "2025-11-25",
-      "count": 0
-    },
-    {
-      "date": "2025-11-26",
-      "count": 0
-    },
-    {
-      "date": "2025-11-27",
-      "count": 0
-    },
-    {
-      "date": "2025-11-28",
-      "count": 0
-    },
-    {
-      "date": "2025-11-29",
-      "count": 0
-    },
-    {
-      "date": "2025-11-30",
-      "count": 0
-    },
-    {
-      "date": "2025-12-01",
-      "count": 0
-    },
-    {
-      "date": "2025-12-02",
-      "count": 1
-    },
-    {
-      "date": "2025-12-03",
-      "count": 0
-    },
-    {
-      "date": "2025-12-04",
-      "count": 2
-    },
-    {
-      "date": "2025-12-05",
-      "count": 4
-    },
-    {
-      "date": "2025-12-06",
-      "count": 0
-    },
     {
       "date": "2025-12-07",
       "count": 0
@@ -3315,11 +3231,11 @@
     },
     {
       "date": "2026-11-17",
-      "count": 0
+      "count": 1
     },
     {
       "date": "2026-11-18",
-      "count": 0
+      "count": 1
     },
     {
       "date": "2026-11-19",
@@ -3332,10 +3248,66 @@
     {
       "date": "2026-11-21",
       "count": 0
+    },
+    {
+      "date": "2026-11-22",
+      "count": 0
+    },
+    {
+      "date": "2026-11-23",
+      "count": 1
+    },
+    {
+      "date": "2026-11-24",
+      "count": 0
+    },
+    {
+      "date": "2026-11-25",
+      "count": 0
+    },
+    {
+      "date": "2026-11-26",
+      "count": 2
+    },
+    {
+      "date": "2026-11-27",
+      "count": 0
+    },
+    {
+      "date": "2026-11-28",
+      "count": 0
+    },
+    {
+      "date": "2026-11-29",
+      "count": 0
+    },
+    {
+      "date": "2026-11-30",
+      "count": 0
+    },
+    {
+      "date": "2026-12-01",
+      "count": 0
+    },
+    {
+      "date": "2026-12-02",
+      "count": 0
+    },
+    {
+      "date": "2026-12-03",
+      "count": 0
+    },
+    {
+      "date": "2026-12-04",
+      "count": 0
+    },
+    {
+      "date": "2026-12-05",
+      "count": 0
     }
   ],
   "factsVersion": 3,
-  "factsUpdatedAt": "2026-11-18T14:36:56.225Z",
+  "factsUpdatedAt": "2026-12-01T07:07:54.070Z",
   "starHistory": {
     "version": 2,
     "points": [
@@ -4990,16 +4962,6 @@
   },
   "codeFrequency": [
     {
-      "week": "2025-11-23",
-      "additions": 0,
-      "deletions": 0
-    },
-    {
-      "week": "2025-11-30",
-      "additions": 601,
-      "deletions": 84
-    },
-    {
       "week": "2025-12-07",
       "additions": 108,
       "deletions": 167
@@ -5246,6 +5208,16 @@
     },
     {
       "week": "2026-11-15",
+      "additions": 125,
+      "deletions": 5
+    },
+    {
+      "week": "2026-11-22",
+      "additions": 171,
+      "deletions": 9
+    },
+    {
+      "week": "2026-11-29",
       "additions": 0,
       "deletions": 0
     }
