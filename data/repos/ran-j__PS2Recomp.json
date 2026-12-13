@@ -300,6 +300,11 @@
       "date": "2026-12-08",
       "stars": 3961,
       "forks": 279
+    },
+    {
+      "date": "2026-12-13",
+      "stars": 3979,
+      "forks": 285
     }
   ],
   "trendingHistory": [
@@ -335,24 +340,24 @@
     "static-recompilation",
     "tool"
   ],
-  "stars": 3961,
-  "forks": 279,
-  "watchers": 99,
-  "openIssues": 249,
+  "stars": 3979,
+  "forks": 285,
+  "watchers": 98,
+  "openIssues": 240,
   "createdAt": "2025-04-12T06:48:01Z",
-  "pushedAt": "2026-11-24T21:58:37Z",
+  "pushedAt": "2026-12-11T04:37:51Z",
   "defaultBranch": "main",
   "archived": false,
-  "updatedAt": "2026-12-08T05:49:24.820Z",
+  "updatedAt": "2026-12-13T20:25:59.230Z",
   "languages": {
-    "C++": 16513575,
+    "C++": 16565077,
     "Java": 51509,
-    "CMake": 43222,
+    "CMake": 44081,
     "Shell": 8268,
     "C": 34
   },
-  "commitCount": 171,
-  "readmeExcerpt": "## PS2Recomp: PlayStation 2 Static Recompiler (Experimental)\n\n\n\nAlso check our [WIKI](https://github.com/ran-j/PS2Recomp/wiki)\n\n\nThis project statically recompiles PS2 ELF binaries into C++ and provides a runtime to execute the generated code.\n\n### Modules\n\n* `ps2xAnalyzer`: scans ELF/functions and writes TOML config (`stubs`, `skip`, instruction patches).\n* `ps2xRecomp`: reads TOML + ELF, decodes R5900 instructions, and generates C++ output.\n* `ps2xRuntime`: hosts memory, function registration, syscall dispatch, and hardware stubs.\n* `ps2xIOP`: R3000A IRX execution, a virtual IOP kernel, and generic HLE fallbacks.\n\n### Features\n\n* Translates MIPS R5900 instructions to C++ code\n* PS2-specific MMI and VU0 macro support.\n* Single-file or multi-file output.\n* Configurable stubs, skips, and instruction patches.\n* Instruction-driven syscall handling.\n\n### How It Works\nPS2Recomp works by:\n\n* Parsing a PS2 ELF file to extract functions, symbols, and relocations\n* Decoding the MIPS R5900 instructions in each function\n* Translating those instructions to equivalent C++ code\n* Generating a runtime that can execute the recompiled code\n\nThe translated code is very literal, with each MIPS instruction mapping to a C++ operation. For example, `addiu $r4, $r4, 0x20` becomes `ctx->r4 = ADD32(ctx->r4, 0X20);`.\n\n### Current Behavior\n\n* `stubs` entries generate wrappers that call known runtime syscall/stub handlers by name.\n* `stubs` also supports address bindings with `handler@0xADDRESS` for stripped games (for example `sceCdRead@0x00123456`).\n* Address bindings also support generic return handlers for triage: `ret0`, `ret1`, `reta0`.\n* Recompiler now tries relocation-symbol auto-binding at callsites (`J/JAL`) before raw address dispatch; when relocation symbol is known (for example `sceCdRead`), it can call runtime handlers without manual address mapping.\n* Recompiler discovers additional internal static entry targets and emits `entry_...` wrappers for those addresses.\n* For unresolved static `J/JAL` sites, generated code falls back to `runtime->lookupFunction(0x...)`.\n* `skip` entries are not recompiled and generate explicit `ps2_stubs::TODO_NAMED(...)` wrappers.\n* Recompiled `SYSCALL` now calls `runtime->handleSyscall(...)` with the encoded syscall immediate.\n* Runtime syscall dispatch tries encoded syscall ID first, then falls back to `$v1`.\n\n### Requirements\n\n* CMake 3.20+\n* C++20 compiler (currently tested mainly with MSVC)\n* SSE4/AVX host support for some vector paths\n\n### Build\n\n```bash\ngit clone --recurse-submodules https://github.com/ran-j/PS2Recomp.git\ncd PS2Recomp\n\ncmake -S . -B out/build\ncmake --build out/build --config Debug\n```\n\n### Usage\n\nPreferred workflow for retail or stripped games:\n\n1. Open the ELF in Ghidra.\n2. Run `ps2xRecomp/tools/ghidra/ExportPS2Functions.java`.\n3. Use the exported TOML and CSV map.\n4. Recompile with the exported TOML:\n\n```bash\n./ps2_recomp config.toml\n```\n\nFallback workflow for quick local experiments or ELFs with debug symbol :\n\n```bash\n./ps2_analyzer your_game.elf config.toml\n```\n\nSee the [Ghidra Workflow](ps2xAnalyzer/Readme.md#3-ghidra-integration-for-retail-and-stripped-games-preferred) for ghdira instructions.\n\nThen build generated output and link with `ps2xRuntime`.\n\n### Configuration\n\nMain fields in `config.toml`:\n\n* `general.input`: source ELF path.\n* `general.ghidra_output`: recommended function map CSV exported from Ghidra.\n* `general.output`: generated C++ output folder.\n* `general.single_file_output`: one combined cpp or one file per function.\n* `general.low_memory_mode`: reduce peak output-generation memory by avoiding retained disassembly strings and forcing serial output generation. Generated instruction comments are still emitted; disassembly text is produced while writing each output file instead of being kept in memory.\n* `general.output_worker_threads`: number of output-generation workers (clamped to nproc * 2). A positive value uses exactly that many workers. `0` uses `nproc - 1` when at least two hardware threads are available, otherwise serial output generation. `1` forces serial output generation.\n* `general.patch_syscalls`: apply configured patches to `SYSCALL` instructions (`false` recommended).\n* `general.patch_cop0`: apply configured patches to COP0 instructions.\n* `general.patch_cache`: apply configured patches to CACHE instructions.\n* `general.stubs`: names to force as stubs. Also accepts `handler@0xADDRESS` to bind a stripped function address directly to a runtime syscall/stub handler. Includes generic handlers `ret0`, `ret1`, `reta0`.\n* `general.skip`: names to force as skipped wrappers.\n* `patches.instructions`: raw instruction replacements by address.\n\nAddress binding for stripped ELFs:\n\n* Use `handler@0xADDRESS` inside `general.stubs` to map a stripped function start directly to a runtime handler.\n* Example: `sceCdRead@0x00123456` binds function start `0x00123456` to `ps2_stubs::sceCdRead(...)`.\n* Generic temporary handlers are available: `ret0@0xADDR`, `ret1@0xADDR`, `reta0@0xADDR`.\n* Before manual binding, prefer recompilation from a Ghidra-exported TOML/CSV first. The extra boundaries and synthetic entry points are usually more important than manual early triage.\n* The address must be the function start in that exact ELF build.\n* Addresses are not portable across different games/regions/builds.\n* The handler name must exist in runtime call lists (`PS2_SYSCALL_LIST` or `PS2_STUB_LIST`).\n\nExample:\n\n```toml\n# stripped function binding by address:\nstubs = [\"sceCdRead@0x00123456\", \"SifLoadModule@0x00127890\"]\n# temporary return handlers:\nstubs = [\"ret0@0x001D9410\", \"ret1@0x001D5BC8\", \"reta0@0x0024B7C0\"]\n# mixed example:\nstubs = [\"printf\", \"sceCdRead@0x00123456\", \"SifLoadModule@0x00127890\"] \n```\n\n### Runtime\n\nTo execute the recompiled code.\n\n`ps2xRuntime` currently provides:\n\n* Guest memory model and function dispatch table.\n* Some syscall dispatcher with common kernel IDs.\n* Basic GS/VU/file/system stubs.\n* Foundation to expand and port your game.\n* `ps2xIOP` execution of original IRX modules with generic HLE fallbacks.\n\nSee [IOP emulation](ps2xIOP/README.md) for module execution and the service boundary.\n\n### Game Override Hooks\n\nGame overrides are runtime-side, build-scoped patch modules.\n\nA game override is C++ code that runs during `loadELF` and can replace EE function bindings by address for one specific game build. IOP RPC/DMA behavior is handled by the `ps2xIOP` emulator and its runtime transport. This is separate from recompilation output and separate from global runtime stubs/syscalls.\n\nAPI:\n\n* Header: `ps2xRuntime/include/game_overrides.h`\n* Register macro: `PS2_REGISTER_GAME_OVERRIDE(name, elfName, entry, crc32, applyFn)`\n* Direct bind helper: `ps2_game_overrides::bindAddressHandler(runtime, addr, \"handler\")`\n\nUse Game Override modules when:\n\n* You need per-game/per-build routing or patches without polluting global behavior.\n* You need to bind many addresses, or install custom replacement logic for a specific title.\n\n#### Recommended Iteration Loop\n\n1. Run with minimal config and no aggressive skipping.\n2. Fix hard blockers first (`function not found`, syscall TODO, critical IO stubs).\n3. Use temporary return stubs only to classify call importance.\n4. Promote temporary fixes to real implementations.\n5. Move per-game hacks into game overrides keyed by ELF metadata.\n6. Re-test from cold boot after each batch.\n\n### Describing Your Game Project\n\nA game project built with PS2Recomp can describe itself in a `.recomp.json` file at the root of its repository. Lists of recomp and decomp projects, such as [recomp.board](https://recomp.fyi), read that file instead of guessing the game, system and status from the README.\n\n> [!NOTE]\n> This file is optional: PS2Recomp does not read it and works the same without it. `.recomp.json` and recomp.board are third-party projects; the PS2Recomp developers have no ties to them.\n\nStarter file:\n\n```json\n{\n  \"$schema\": \"https://recomp.fyi/schema/v1.json\",\n  \"game\": \"<title as it shipped>\",\n  \"system\": \"PS2\",\n  \"type\": \"recomp\",\n  \"toolchain\": \"PS2Recomp\",\n  \"status\": \"in-progress\",\n  \"original\": { \"region\": \"USA\", \"serial\": \"SLUS-20312\" }\n}\n```\n\n* `original` is the release a user must own. On retail discs the ELF is named after the serial (`SLUS_203.12` is `SLUS-20312`), and the prefix gives the region: `SLUS`/`SCUS` USA, `SLES`/`SCES` Europe, `SLPS`/`SLPM`/`SCPS` Japan.\n* `status` is one of `exploring`, `in-progress`, `playable`, `released`, `complete`, `paused`. Edit it when the project moves on: a stale status is worse than none.\n* Never put a game file, or a link to one, in the file.\n\nOther fields (Wikidata item, target platforms, maintainers, links, what help is wanted) and the JSON Schema are in the [specification](https://recomp.fyi/spec).\n\n### Limitations\n \n* Performance is very bad for VU and GS\n* Hardware emulation is partial and many paths are stubbed.\n\n###  Acknowledgments\n\n* Inspired by N64Recomp\n* Uses ELFIO for ELF parsing\n* Uses toml11 for TOML parsing\n* Uses fmt for string formatting\n* Reference for runtime PCSX2",
+  "commitCount": 195,
+  "readmeExcerpt": "## PS2Recomp: PlayStation 2 Static Recompiler (Experimental)\n\n\n\nAlso check our [WIKI](https://github.com/ran-j/PS2Recomp/wiki)\n\n\nThis project statically recompiles PS2 ELF binaries into C++ and provides a runtime to execute the generated code.\n\n### Modules\n\n* `ps2xAnalyzer`: scans ELF/functions and writes TOML config (`stubs`, `skip`, instruction patches).\n* `ps2xRecomp`: reads TOML + ELF, decodes R5900 instructions, and generates C++ output.\n* `ps2xRuntime`: hosts memory, function registration, syscall dispatch, and hardware stubs.\n* `ps2xIOP`: R3000A IRX execution, a virtual IOP kernel, and generic HLE fallbacks.\n\n### Features\n\n* Translates MIPS R5900 instructions to C++ code\n* PS2-specific MMI and VU0 macro support.\n* Single-file or multi-file output.\n* Configurable stubs, skips, and instruction patches.\n* Instruction-driven syscall handling.\n\n### How It Works\nPS2Recomp works by:\n\n* Parsing a PS2 ELF file to extract functions, symbols, and relocations\n* Decoding the MIPS R5900 instructions in each function\n* Translating those instructions to equivalent C++ code\n* Generating a runtime that can execute the recompiled code\n\nThe translated code is very literal, with each MIPS instruction mapping to a C++ operation. For example, `addiu $r4, $r4, 0x20` becomes `ctx->r4 = ADD32(ctx->r4, 0X20);`.\n\n### Current Behavior\n\n* `stubs` entries generate wrappers that call known runtime syscall/stub handlers by name.\n* `stubs` also supports address bindings with `handler@0xADDRESS` for stripped games (for example `sceCdRead@0x00123456`).\n* Address bindings also support generic return handlers for triage: `ret0`, `ret1`, `reta0`.\n* Recompiler now tries relocation-symbol auto-binding at callsites (`J/JAL`) before raw address dispatch; when relocation symbol is known (for example `sceCdRead`), it can call runtime handlers without manual address mapping.\n* Recompiler discovers additional internal static entry targets and emits `entry_...` wrappers for those addresses.\n* For unresolved static `J/JAL` sites, generated code falls back to `runtime->lookupFunction(0x...)`.\n* `skip` entries are not recompiled and generate explicit `ps2_stubs::TODO_NAMED(...)` wrappers.\n* Recompiled `SYSCALL` now calls `runtime->handleSyscall(...)` with the encoded syscall immediate.\n* Runtime syscall dispatch tries encoded syscall ID first, then falls back to `$v1`.\n\n### Requirements\n\n* CMake 3.20+\n* C++20 compiler (currently tested mainly with MSVC)\n* SSE4/AVX host support for some vector paths\n\n### Build\n\n```bash\ngit clone --recurse-submodules https://github.com/ran-j/PS2Recomp.git\ncd PS2Recomp\n\ncmake -S . -B out/build\ncmake --build out/build --config Debug\n```\n\n### Usage\n\nPreferred workflow for retail or stripped games:\n\n1. Open the ELF in Ghidra.\n2. Run `ps2xRecomp/tools/ghidra/ExportPS2Functions.java`.\n3. Use the exported TOML and CSV map.\n4. Recompile with the exported TOML:\n\n```bash\n./ps2_recomp config.toml\n```\n\nFallback workflow for quick local experiments or ELFs with debug symbol :\n\n```bash\n./ps2_analyzer your_game.elf config.toml\n```\n\nSee the [Ghidra Workflow](ps2xAnalyzer/Readme.md#3-ghidra-integration-for-retail-and-stripped-games-preferred) for ghidra instructions.\n\nThen build generated output and link with `ps2xRuntime`.\n\n### Configuration\n\nMain fields in `config.toml`:\n\n* `general.input`: source ELF path.\n* `general.ghidra_output`: recommended function map CSV exported from Ghidra.\n* `general.output`: generated C++ output folder.\n* `general.single_file_output`: one combined cpp or one file per function.\n* `general.low_memory_mode`: reduce peak output-generation memory by avoiding retained disassembly strings and forcing serial output generation. Generated instruction comments are still emitted; disassembly text is produced while writing each output file instead of being kept in memory.\n* `general.output_worker_threads`: number of output-generation workers (clamped to nproc * 2). A positive value uses exactly that many workers. `0` uses `nproc - 1` when at least two hardware threads are available, otherwise serial output generation. `1` forces serial output generation.\n* `general.patch_syscalls`: apply configured patches to `SYSCALL` instructions (`false` recommended).\n* `general.patch_cop0`: apply configured patches to COP0 instructions.\n* `general.patch_cache`: apply configured patches to CACHE instructions.\n* `general.stubs`: names to force as stubs. Also accepts `handler@0xADDRESS` to bind a stripped function address directly to a runtime syscall/stub handler. Includes generic handlers `ret0`, `ret1`, `reta0`.\n* `general.skip`: names to force as skipped wrappers.\n* `patches.instructions`: raw instruction replacements by address.\n\nAddress binding for stripped ELFs:\n\n* Use `handler@0xADDRESS` inside `general.stubs` to map a stripped function start directly to a runtime handler.\n* Example: `sceCdRead@0x00123456` binds function start `0x00123456` to `ps2_stubs::sceCdRead(...)`.\n* Generic temporary handlers are available: `ret0@0xADDR`, `ret1@0xADDR`, `reta0@0xADDR`.\n* Before manual binding, prefer recompilation from a Ghidra-exported TOML/CSV first. The extra boundaries and synthetic entry points are usually more important than manual early triage.\n* The address must be the function start in that exact ELF build.\n* Addresses are not portable across different games/regions/builds.\n* The handler name must exist in runtime call lists (`PS2_SYSCALL_LIST` or `PS2_STUB_LIST`).\n\nExample:\n\n```toml\n# stripped function binding by address:\nstubs = [\"sceCdRead@0x00123456\", \"SifLoadModule@0x00127890\"]\n# temporary return handlers:\nstubs = [\"ret0@0x001D9410\", \"ret1@0x001D5BC8\", \"reta0@0x0024B7C0\"]\n# mixed example:\nstubs = [\"printf\", \"sceCdRead@0x00123456\", \"SifLoadModule@0x00127890\"] \n```\n\n### Runtime\n\nTo execute the recompiled code.\n\n`ps2xRuntime` currently provides:\n\n* Guest memory model and function dispatch table.\n* Some syscall dispatcher with common kernel IDs.\n* Basic GS/VU/file/system stubs.\n* Foundation to expand and port your game.\n* `ps2xIOP` execution of original IRX modules with generic HLE fallbacks.\n\nSee [IOP emulation](ps2xIOP/README.md) for module execution and the service boundary.\n\n### Game Override Hooks\n\nGame overrides are runtime-side, build-scoped patch modules.\n\nA game override is C++ code that runs during `loadELF` and can replace EE function bindings by address for one specific game build. IOP RPC/DMA behavior is handled by the `ps2xIOP` emulator and its runtime transport. This is separate from recompilation output and separate from global runtime stubs/syscalls.\n\nAPI:\n\n* Header: `ps2xRuntime/include/game_overrides.h`\n* Register macro: `PS2_REGISTER_GAME_OVERRIDE(name, elfName, entry, crc32, applyFn)`\n* Direct bind helper: `ps2_game_overrides::bindAddressHandler(runtime, addr, \"handler\")`\n\nUse Game Override modules when:\n\n* You need per-game/per-build routing or patches without polluting global behavior.\n* You need to bind many addresses, or install custom replacement logic for a specific title.\n\n#### Recommended Iteration Loop\n\n1. Run with minimal config and no aggressive skipping.\n2. Fix hard blockers first (`function not found`, syscall TODO, critical IO stubs).\n3. Use temporary return stubs only to classify call importance.\n4. Promote temporary fixes to real implementations.\n5. Move per-game hacks into game overrides keyed by ELF metadata.\n6. Re-test from cold boot after each batch.\n\n### Describing Your Game Project\n\nA game project built with PS2Recomp can describe itself in a `.recomp.json` file at the root of its repository. Lists of recomp and decomp projects, such as [recomp.board](https://recomp.fyi), read that file instead of guessing the game, system and status from the README.\n\n> [!NOTE]\n> This file is optional: PS2Recomp does not read it and works the same without it. `.recomp.json` and recomp.board are third-party projects; the PS2Recomp developers have no ties to them.\n\nStarter file:\n\n```json\n{\n  \"$schema\": \"https://recomp.fyi/schema/v1.json\",\n  \"game\": \"<title as it shipped>\",\n  \"system\": \"PS2\",\n  \"type\": \"recomp\",\n  \"toolchain\": \"PS2Recomp\",\n  \"status\": \"in-progress\",\n  \"original\": { \"region\": \"USA\", \"serial\": \"SLUS-20312\" }\n}\n```\n\n* `original` is the release a user must own. On retail discs the ELF is named after the serial (`SLUS_203.12` is `SLUS-20312`), and the prefix gives the region: `SLUS`/`SCUS` USA, `SLES`/`SCES` Europe, `SLPS`/`SLPM`/`SCPS` Japan.\n* `status` is one of `exploring`, `in-progress`, `playable`, `released`, `complete`, `paused`. Edit it when the project moves on: a stale status is worse than none.\n* Never put a game file, or a link to one, in the file.\n\nOther fields (Wikidata item, target platforms, maintainers, links, what help is wanted) and the JSON Schema are in the [specification](https://recomp.fyi/spec).\n\n### Limitations\n \n* Performance is very bad for VU and GS\n* Hardware emulation is partial and many paths are stubbed.\n\n###  Acknowledgments\n\n* Inspired by N64Recomp\n* Uses ELFIO for ELF parsing\n* Uses toml11 for TOML parsing\n* Uses fmt for string formatting\n* Reference for runtime PCSX2\n",
   "contributors": [
     {
       "login": "ran-j",
@@ -367,10 +372,22 @@
       "contributions": 9
     },
     {
+      "login": "M-Rocchinotti",
+      "url": "https://github.com/M-Rocchinotti",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/208034367?v=4",
+      "contributions": 8
+    },
+    {
       "login": "smmathews",
       "url": "https://github.com/smmathews",
       "avatarUrl": "https://avatars.githubusercontent.com/u/444056?v=4",
       "contributions": 8
+    },
+    {
+      "login": "Fructose0517",
+      "url": "https://github.com/Fructose0517",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/8308185?v=4",
+      "contributions": 5
     },
     {
       "login": "playmer",
@@ -391,9 +408,9 @@
       "contributions": 4
     },
     {
-      "login": "Sinan-Karakaya",
-      "url": "https://github.com/Sinan-Karakaya",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/91690021?v=4",
+      "login": "aslanhudajev",
+      "url": "https://github.com/aslanhudajev",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/13422873?v=4",
       "contributions": 3
     },
     {
@@ -401,21 +418,9 @@
       "url": "https://github.com/tealalchemist",
       "avatarUrl": "https://avatars.githubusercontent.com/u/288111644?v=4",
       "contributions": 3
-    },
-    {
-      "login": "aslanhudajev",
-      "url": "https://github.com/aslanhudajev",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/13422873?v=4",
-      "contributions": 3
-    },
-    {
-      "login": "emartinez-dev",
-      "url": "https://github.com/emartinez-dev",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/73340871?v=4",
-      "contributions": 2
     }
   ],
-  "readmeHtml": "<div id=\"readme\" class=\"md\" data-path=\"README.md\"><article class=\"markdown-body entry-content container-lg\" itemprop=\"text\"><div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">PS2Recomp: PlayStation 2 Static Recompiler (Experimental)</h2></div>\n<p dir=\"auto\"><a href=\"https://discord.gg/JQ8mawxUEf\" rel=\"nofollow\"><img src=\"https://camo.githubusercontent.com/4e1603b3e9cd70be633554a52a41177f8d31cf1d4a8953bbc8f2774bd92dc2c5/68747470733a2f2f696d672e736869656c64732e696f2f62616467652f446973636f72642d4a6f696e2532305365727665722d3538363546323f6c6f676f3d646973636f7264266c6f676f436f6c6f723d7768697465\" alt=\"Discord\" data-canonical-src=\"https://img.shields.io/badge/Discord-Join%20Server-5865F2?logo=discord&amp;logoColor=white\" style=\"max-width: 100%;\"></a></p>\n<p dir=\"auto\">Also check our <a href=\"https://github.com/ran-j/PS2Recomp/wiki\">WIKI</a></p>\n<p dir=\"auto\">This project statically recompiles PS2 ELF binaries into C++ and provides a runtime to execute the generated code.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Modules</h3></div>\n<ul dir=\"auto\">\n<li><code>ps2xAnalyzer</code>: scans ELF/functions and writes TOML config (<code>stubs</code>, <code>skip</code>, instruction patches).</li>\n<li><code>ps2xRecomp</code>: reads TOML + ELF, decodes R5900 instructions, and generates C++ output.</li>\n<li><code>ps2xRuntime</code>: hosts memory, function registration, syscall dispatch, and hardware stubs.</li>\n<li><code>ps2xIOP</code>: R3000A IRX execution, a virtual IOP kernel, and generic HLE fallbacks.</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Features</h3></div>\n<ul dir=\"auto\">\n<li>Translates MIPS R5900 instructions to C++ code</li>\n<li>PS2-specific MMI and VU0 macro support.</li>\n<li>Single-file or multi-file output.</li>\n<li>Configurable stubs, skips, and instruction patches.</li>\n<li>Instruction-driven syscall handling.</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">How It Works</h3></div>\n<p dir=\"auto\">PS2Recomp works by:</p>\n<ul dir=\"auto\">\n<li>Parsing a PS2 ELF file to extract functions, symbols, and relocations</li>\n<li>Decoding the MIPS R5900 instructions in each function</li>\n<li>Translating those instructions to equivalent C++ code</li>\n<li>Generating a runtime that can execute the recompiled code</li>\n</ul>\n<p dir=\"auto\">The translated code is very literal, with each MIPS instruction mapping to a C++ operation. For example, <code>addiu $r4, $r4, 0x20</code> becomes <code>ctx-&gt;r4 = ADD32(ctx-&gt;r4, 0X20);</code>.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Current Behavior</h3></div>\n<ul dir=\"auto\">\n<li><code>stubs</code> entries generate wrappers that call known runtime syscall/stub handlers by name.</li>\n<li><code>stubs</code> also supports address bindings with <code>handler@0xADDRESS</code> for stripped games (for example <code>sceCdRead@0x00123456</code>).</li>\n<li>Address bindings also support generic return handlers for triage: <code>ret0</code>, <code>ret1</code>, <code>reta0</code>.</li>\n<li>Recompiler now tries relocation-symbol auto-binding at callsites (<code>J/JAL</code>) before raw address dispatch; when relocation symbol is known (for example <code>sceCdRead</code>), it can call runtime handlers without manual address mapping.</li>\n<li>Recompiler discovers additional internal static entry targets and emits <code>entry_...</code> wrappers for those addresses.</li>\n<li>For unresolved static <code>J/JAL</code> sites, generated code falls back to <code>runtime-&gt;lookupFunction(0x...)</code>.</li>\n<li><code>skip</code> entries are not recompiled and generate explicit <code>ps2_stubs::TODO_NAMED(...)</code> wrappers.</li>\n<li>Recompiled <code>SYSCALL</code> now calls <code>runtime-&gt;handleSyscall(...)</code> with the encoded syscall immediate.</li>\n<li>Runtime syscall dispatch tries encoded syscall ID first, then falls back to <code>$v1</code>.</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Requirements</h3></div>\n<ul dir=\"auto\">\n<li>CMake 3.20+</li>\n<li>C++20 compiler (currently tested mainly with MSVC)</li>\n<li>SSE4/AVX host support for some vector paths</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Build</h3></div>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"git clone --recurse-submodules https://github.com/ran-j/PS2Recomp.git\ncd PS2Recomp\n\ncmake -S . -B out/build\ncmake --build out/build --config Debug\"><pre>git clone --recurse-submodules https://github.com/ran-j/PS2Recomp.git\n<span class=\"pl-c1\">cd</span> PS2Recomp\n\ncmake -S <span class=\"pl-c1\">.</span> -B out/build\ncmake --build out/build --config Debug</pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Usage</h3></div>\n<p dir=\"auto\">Preferred workflow for retail or stripped games:</p>\n<ol dir=\"auto\">\n<li>Open the ELF in Ghidra.</li>\n<li>Run <code>ps2xRecomp/tools/ghidra/ExportPS2Functions.java</code>.</li>\n<li>Use the exported TOML and CSV map.</li>\n<li>Recompile with the exported TOML:</li>\n</ol>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"./ps2_recomp config.toml\"><pre>./ps2_recomp config.toml</pre></div>\n<p dir=\"auto\">Fallback workflow for quick local experiments or ELFs with debug symbol :</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"./ps2_analyzer your_game.elf config.toml\"><pre>./ps2_analyzer your_game.elf config.toml</pre></div>\n<p dir=\"auto\">See the <a href=\"https://github.com/ran-j/PS2Recomp/blob/main/ps2xAnalyzer/Readme.md#3-ghidra-integration-for-retail-and-stripped-games-preferred\">Ghidra Workflow</a> for ghdira instructions.</p>\n<p dir=\"auto\">Then build generated output and link with <code>ps2xRuntime</code>.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Configuration</h3></div>\n<p dir=\"auto\">Main fields in <code>config.toml</code>:</p>\n<ul dir=\"auto\">\n<li><code>general.input</code>: source ELF path.</li>\n<li><code>general.ghidra_output</code>: recommended function map CSV exported from Ghidra.</li>\n<li><code>general.output</code>: generated C++ output folder.</li>\n<li><code>general.single_file_output</code>: one combined cpp or one file per function.</li>\n<li><code>general.low_memory_mode</code>: reduce peak output-generation memory by avoiding retained disassembly strings and forcing serial output generation. Generated instruction comments are still emitted; disassembly text is produced while writing each output file instead of being kept in memory.</li>\n<li><code>general.output_worker_threads</code>: number of output-generation workers (clamped to nproc * 2). A positive value uses exactly that many workers. <code>0</code> uses <code>nproc - 1</code> when at least two hardware threads are available, otherwise serial output generation. <code>1</code> forces serial output generation.</li>\n<li><code>general.patch_syscalls</code>: apply configured patches to <code>SYSCALL</code> instructions (<code>false</code> recommended).</li>\n<li><code>general.patch_cop0</code>: apply configured patches to COP0 instructions.</li>\n<li><code>general.patch_cache</code>: apply configured patches to CACHE instructions.</li>\n<li><code>general.stubs</code>: names to force as stubs. Also accepts <code>handler@0xADDRESS</code> to bind a stripped function address directly to a runtime syscall/stub handler. Includes generic handlers <code>ret0</code>, <code>ret1</code>, <code>reta0</code>.</li>\n<li><code>general.skip</code>: names to force as skipped wrappers.</li>\n<li><code>patches.instructions</code>: raw instruction replacements by address.</li>\n</ul>\n<p dir=\"auto\">Address binding for stripped ELFs:</p>\n<ul dir=\"auto\">\n<li>Use <code>handler@0xADDRESS</code> inside <code>general.stubs</code> to map a stripped function start directly to a runtime handler.</li>\n<li>Example: <code>sceCdRead@0x00123456</code> binds function start <code>0x00123456</code> to <code>ps2_stubs::sceCdRead(...)</code>.</li>\n<li>Generic temporary handlers are available: <code>ret0@0xADDR</code>, <code>ret1@0xADDR</code>, <code>reta0@0xADDR</code>.</li>\n<li>Before manual binding, prefer recompilation from a Ghidra-exported TOML/CSV first. The extra boundaries and synthetic entry points are usually more important than manual early triage.</li>\n<li>The address must be the function start in that exact ELF build.</li>\n<li>Addresses are not portable across different games/regions/builds.</li>\n<li>The handler name must exist in runtime call lists (<code>PS2_SYSCALL_LIST</code> or <code>PS2_STUB_LIST</code>).</li>\n</ul>\n<p dir=\"auto\">Example:</p>\n<div class=\"highlight highlight-source-toml notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"# stripped function binding by address:\nstubs = [&quot;sceCdRead@0x00123456&quot;, &quot;SifLoadModule@0x00127890&quot;]\n# temporary return handlers:\nstubs = [&quot;ret0@0x001D9410&quot;, &quot;ret1@0x001D5BC8&quot;, &quot;reta0@0x0024B7C0&quot;]\n# mixed example:\nstubs = [&quot;printf&quot;, &quot;sceCdRead@0x00123456&quot;, &quot;SifLoadModule@0x00127890&quot;] \"><pre><span class=\"pl-c\"><span class=\"pl-c\">#</span> stripped function binding by address:</span>\n<span class=\"pl-smi\">stubs</span> = [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>sceCdRead@0x00123456<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>SifLoadModule@0x00127890<span class=\"pl-pds\">\"</span></span>]\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> temporary return handlers:</span>\n<span class=\"pl-smi\">stubs</span> = [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>ret0@0x001D9410<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>ret1@0x001D5BC8<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>reta0@0x0024B7C0<span class=\"pl-pds\">\"</span></span>]\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> mixed example:</span>\n<span class=\"pl-smi\">stubs</span> = [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>printf<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>sceCdRead@0x00123456<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>SifLoadModule@0x00127890<span class=\"pl-pds\">\"</span></span>] </pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Runtime</h3></div>\n<p dir=\"auto\">To execute the recompiled code.</p>\n<p dir=\"auto\"><code>ps2xRuntime</code> currently provides:</p>\n<ul dir=\"auto\">\n<li>Guest memory model and function dispatch table.</li>\n<li>Some syscall dispatcher with common kernel IDs.</li>\n<li>Basic GS/VU/file/system stubs.</li>\n<li>Foundation to expand and port your game.</li>\n<li><code>ps2xIOP</code> execution of original IRX modules with generic HLE fallbacks.</li>\n</ul>\n<p dir=\"auto\">See <a href=\"https://github.com/ran-j/PS2Recomp/blob/main/ps2xIOP/README.md\">IOP emulation</a> for module execution and the service boundary.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Game Override Hooks</h3></div>\n<p dir=\"auto\">Game overrides are runtime-side, build-scoped patch modules.</p>\n<p dir=\"auto\">A game override is C++ code that runs during <code>loadELF</code> and can replace EE function bindings by address for one specific game build. IOP RPC/DMA behavior is handled by the <code>ps2xIOP</code> emulator and its runtime transport. This is separate from recompilation output and separate from global runtime stubs/syscalls.</p>\n<p dir=\"auto\">API:</p>\n<ul dir=\"auto\">\n<li>Header: <code>ps2xRuntime/include/game_overrides.h</code></li>\n<li>Register macro: <code>PS2_REGISTER_GAME_OVERRIDE(name, elfName, entry, crc32, applyFn)</code></li>\n<li>Direct bind helper: <code>ps2_game_overrides::bindAddressHandler(runtime, addr, \"handler\")</code></li>\n</ul>\n<p dir=\"auto\">Use Game Override modules when:</p>\n<ul dir=\"auto\">\n<li>You need per-game/per-build routing or patches without polluting global behavior.</li>\n<li>You need to bind many addresses, or install custom replacement logic for a specific title.</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h4 class=\"heading-element\" dir=\"auto\">Recommended Iteration Loop</h4></div>\n<ol dir=\"auto\">\n<li>Run with minimal config and no aggressive skipping.</li>\n<li>Fix hard blockers first (<code>function not found</code>, syscall TODO, critical IO stubs).</li>\n<li>Use temporary return stubs only to classify call importance.</li>\n<li>Promote temporary fixes to real implementations.</li>\n<li>Move per-game hacks into game overrides keyed by ELF metadata.</li>\n<li>Re-test from cold boot after each batch.</li>\n</ol>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Describing Your Game Project</h3></div>\n<p dir=\"auto\">A game project built with PS2Recomp can describe itself in a <code>.recomp.json</code> file at the root of its repository. Lists of recomp and decomp projects, such as <a href=\"https://recomp.fyi\" rel=\"nofollow\">recomp.board</a>, read that file instead of guessing the game, system and status from the README.</p>\n<div class=\"markdown-alert markdown-alert-note\" dir=\"auto\"><p class=\"markdown-alert-title\" dir=\"auto\"><svg data-component=\"Octicon\" class=\"octicon octicon-info mr-2\" viewBox=\"0 0 16 16\" version=\"1.1\" width=\"16\" height=\"16\" aria-hidden=\"true\"><path d=\"M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm8-6.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM6.5 7.75A.75.75 0 0 1 7.25 7h1a.75.75 0 0 1 .75.75v2.75h.25a.75.75 0 0 1 0 1.5h-2a.75.75 0 0 1 0-1.5h.25v-2h-.25a.75.75 0 0 1-.75-.75ZM8 6a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z\"></path></svg>Note</p><p dir=\"auto\">This file is optional: PS2Recomp does not read it and works the same without it. <code>.recomp.json</code> and recomp.board are third-party projects; the PS2Recomp developers have no ties to them.</p>\n</div>\n<p dir=\"auto\">Starter file:</p>\n<div class=\"highlight highlight-source-json notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"{\n  &quot;$schema&quot;: &quot;https://recomp.fyi/schema/v1.json&quot;,\n  &quot;game&quot;: &quot;&lt;title as it shipped&gt;&quot;,\n  &quot;system&quot;: &quot;PS2&quot;,\n  &quot;type&quot;: &quot;recomp&quot;,\n  &quot;toolchain&quot;: &quot;PS2Recomp&quot;,\n  &quot;status&quot;: &quot;in-progress&quot;,\n  &quot;original&quot;: { &quot;region&quot;: &quot;USA&quot;, &quot;serial&quot;: &quot;SLUS-20312&quot; }\n}\"><pre>{\n  <span class=\"pl-ent\">\"$schema\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>https://recomp.fyi/schema/v1.json<span class=\"pl-pds\">\"</span></span>,\n  <span class=\"pl-ent\">\"game\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>&lt;title as it shipped&gt;<span class=\"pl-pds\">\"</span></span>,\n  <span class=\"pl-ent\">\"system\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>PS2<span class=\"pl-pds\">\"</span></span>,\n  <span class=\"pl-ent\">\"type\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>recomp<span class=\"pl-pds\">\"</span></span>,\n  <span class=\"pl-ent\">\"toolchain\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>PS2Recomp<span class=\"pl-pds\">\"</span></span>,\n  <span class=\"pl-ent\">\"status\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>in-progress<span class=\"pl-pds\">\"</span></span>,\n  <span class=\"pl-ent\">\"original\"</span>: { <span class=\"pl-ent\">\"region\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>USA<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-ent\">\"serial\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>SLUS-20312<span class=\"pl-pds\">\"</span></span> }\n}</pre></div>\n<ul dir=\"auto\">\n<li><code>original</code> is the release a user must own. On retail discs the ELF is named after the serial (<code>SLUS_203.12</code> is <code>SLUS-20312</code>), and the prefix gives the region: <code>SLUS</code>/<code>SCUS</code> USA, <code>SLES</code>/<code>SCES</code> Europe, <code>SLPS</code>/<code>SLPM</code>/<code>SCPS</code> Japan.</li>\n<li><code>status</code> is one of <code>exploring</code>, <code>in-progress</code>, <code>playable</code>, <code>released</code>, <code>complete</code>, <code>paused</code>. Edit it when the project moves on: a stale status is worse than none.</li>\n<li>Never put a game file, or a link to one, in the file.</li>\n</ul>\n<p dir=\"auto\">Other fields (Wikidata item, target platforms, maintainers, links, what help is wanted) and the JSON Schema are in the <a href=\"https://recomp.fyi/spec\" rel=\"nofollow\">specification</a>.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Limitations</h3></div>\n<ul dir=\"auto\">\n<li>Performance is very bad for VU and GS</li>\n<li>Hardware emulation is partial and many paths are stubbed.</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Acknowledgments</h3></div>\n<ul dir=\"auto\">\n<li>Inspired by N64Recomp</li>\n<li>Uses ELFIO for ELF parsing</li>\n<li>Uses toml11 for TOML parsing</li>\n<li>Uses fmt for string formatting</li>\n<li>Reference for runtime PCSX2</li>\n</ul>\n</article></div>",
+  "readmeHtml": "<div id=\"readme\" class=\"md\" data-path=\"README.md\"><article class=\"markdown-body entry-content container-lg\" itemprop=\"text\"><div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">PS2Recomp: PlayStation 2 Static Recompiler (Experimental)</h2></div>\n<p dir=\"auto\"><a href=\"https://discord.gg/JQ8mawxUEf\" rel=\"nofollow\"><img src=\"https://camo.githubusercontent.com/4e1603b3e9cd70be633554a52a41177f8d31cf1d4a8953bbc8f2774bd92dc2c5/68747470733a2f2f696d672e736869656c64732e696f2f62616467652f446973636f72642d4a6f696e2532305365727665722d3538363546323f6c6f676f3d646973636f7264266c6f676f436f6c6f723d7768697465\" alt=\"Discord\" data-canonical-src=\"https://img.shields.io/badge/Discord-Join%20Server-5865F2?logo=discord&amp;logoColor=white\" style=\"max-width: 100%;\"></a></p>\n<p dir=\"auto\">Also check our <a href=\"https://github.com/ran-j/PS2Recomp/wiki\">WIKI</a></p>\n<p dir=\"auto\">This project statically recompiles PS2 ELF binaries into C++ and provides a runtime to execute the generated code.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Modules</h3></div>\n<ul dir=\"auto\">\n<li><code>ps2xAnalyzer</code>: scans ELF/functions and writes TOML config (<code>stubs</code>, <code>skip</code>, instruction patches).</li>\n<li><code>ps2xRecomp</code>: reads TOML + ELF, decodes R5900 instructions, and generates C++ output.</li>\n<li><code>ps2xRuntime</code>: hosts memory, function registration, syscall dispatch, and hardware stubs.</li>\n<li><code>ps2xIOP</code>: R3000A IRX execution, a virtual IOP kernel, and generic HLE fallbacks.</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Features</h3></div>\n<ul dir=\"auto\">\n<li>Translates MIPS R5900 instructions to C++ code</li>\n<li>PS2-specific MMI and VU0 macro support.</li>\n<li>Single-file or multi-file output.</li>\n<li>Configurable stubs, skips, and instruction patches.</li>\n<li>Instruction-driven syscall handling.</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">How It Works</h3></div>\n<p dir=\"auto\">PS2Recomp works by:</p>\n<ul dir=\"auto\">\n<li>Parsing a PS2 ELF file to extract functions, symbols, and relocations</li>\n<li>Decoding the MIPS R5900 instructions in each function</li>\n<li>Translating those instructions to equivalent C++ code</li>\n<li>Generating a runtime that can execute the recompiled code</li>\n</ul>\n<p dir=\"auto\">The translated code is very literal, with each MIPS instruction mapping to a C++ operation. For example, <code>addiu $r4, $r4, 0x20</code> becomes <code>ctx-&gt;r4 = ADD32(ctx-&gt;r4, 0X20);</code>.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Current Behavior</h3></div>\n<ul dir=\"auto\">\n<li><code>stubs</code> entries generate wrappers that call known runtime syscall/stub handlers by name.</li>\n<li><code>stubs</code> also supports address bindings with <code>handler@0xADDRESS</code> for stripped games (for example <code>sceCdRead@0x00123456</code>).</li>\n<li>Address bindings also support generic return handlers for triage: <code>ret0</code>, <code>ret1</code>, <code>reta0</code>.</li>\n<li>Recompiler now tries relocation-symbol auto-binding at callsites (<code>J/JAL</code>) before raw address dispatch; when relocation symbol is known (for example <code>sceCdRead</code>), it can call runtime handlers without manual address mapping.</li>\n<li>Recompiler discovers additional internal static entry targets and emits <code>entry_...</code> wrappers for those addresses.</li>\n<li>For unresolved static <code>J/JAL</code> sites, generated code falls back to <code>runtime-&gt;lookupFunction(0x...)</code>.</li>\n<li><code>skip</code> entries are not recompiled and generate explicit <code>ps2_stubs::TODO_NAMED(...)</code> wrappers.</li>\n<li>Recompiled <code>SYSCALL</code> now calls <code>runtime-&gt;handleSyscall(...)</code> with the encoded syscall immediate.</li>\n<li>Runtime syscall dispatch tries encoded syscall ID first, then falls back to <code>$v1</code>.</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Requirements</h3></div>\n<ul dir=\"auto\">\n<li>CMake 3.20+</li>\n<li>C++20 compiler (currently tested mainly with MSVC)</li>\n<li>SSE4/AVX host support for some vector paths</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Build</h3></div>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"git clone --recurse-submodules https://github.com/ran-j/PS2Recomp.git\ncd PS2Recomp\n\ncmake -S . -B out/build\ncmake --build out/build --config Debug\"><pre>git clone --recurse-submodules https://github.com/ran-j/PS2Recomp.git\n<span class=\"pl-c1\">cd</span> PS2Recomp\n\ncmake -S <span class=\"pl-c1\">.</span> -B out/build\ncmake --build out/build --config Debug</pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Usage</h3></div>\n<p dir=\"auto\">Preferred workflow for retail or stripped games:</p>\n<ol dir=\"auto\">\n<li>Open the ELF in Ghidra.</li>\n<li>Run <code>ps2xRecomp/tools/ghidra/ExportPS2Functions.java</code>.</li>\n<li>Use the exported TOML and CSV map.</li>\n<li>Recompile with the exported TOML:</li>\n</ol>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"./ps2_recomp config.toml\"><pre>./ps2_recomp config.toml</pre></div>\n<p dir=\"auto\">Fallback workflow for quick local experiments or ELFs with debug symbol :</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"./ps2_analyzer your_game.elf config.toml\"><pre>./ps2_analyzer your_game.elf config.toml</pre></div>\n<p dir=\"auto\">See the <a href=\"https://github.com/ran-j/PS2Recomp/blob/main/ps2xAnalyzer/Readme.md#3-ghidra-integration-for-retail-and-stripped-games-preferred\">Ghidra Workflow</a> for ghidra instructions.</p>\n<p dir=\"auto\">Then build generated output and link with <code>ps2xRuntime</code>.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Configuration</h3></div>\n<p dir=\"auto\">Main fields in <code>config.toml</code>:</p>\n<ul dir=\"auto\">\n<li><code>general.input</code>: source ELF path.</li>\n<li><code>general.ghidra_output</code>: recommended function map CSV exported from Ghidra.</li>\n<li><code>general.output</code>: generated C++ output folder.</li>\n<li><code>general.single_file_output</code>: one combined cpp or one file per function.</li>\n<li><code>general.low_memory_mode</code>: reduce peak output-generation memory by avoiding retained disassembly strings and forcing serial output generation. Generated instruction comments are still emitted; disassembly text is produced while writing each output file instead of being kept in memory.</li>\n<li><code>general.output_worker_threads</code>: number of output-generation workers (clamped to nproc * 2). A positive value uses exactly that many workers. <code>0</code> uses <code>nproc - 1</code> when at least two hardware threads are available, otherwise serial output generation. <code>1</code> forces serial output generation.</li>\n<li><code>general.patch_syscalls</code>: apply configured patches to <code>SYSCALL</code> instructions (<code>false</code> recommended).</li>\n<li><code>general.patch_cop0</code>: apply configured patches to COP0 instructions.</li>\n<li><code>general.patch_cache</code>: apply configured patches to CACHE instructions.</li>\n<li><code>general.stubs</code>: names to force as stubs. Also accepts <code>handler@0xADDRESS</code> to bind a stripped function address directly to a runtime syscall/stub handler. Includes generic handlers <code>ret0</code>, <code>ret1</code>, <code>reta0</code>.</li>\n<li><code>general.skip</code>: names to force as skipped wrappers.</li>\n<li><code>patches.instructions</code>: raw instruction replacements by address.</li>\n</ul>\n<p dir=\"auto\">Address binding for stripped ELFs:</p>\n<ul dir=\"auto\">\n<li>Use <code>handler@0xADDRESS</code> inside <code>general.stubs</code> to map a stripped function start directly to a runtime handler.</li>\n<li>Example: <code>sceCdRead@0x00123456</code> binds function start <code>0x00123456</code> to <code>ps2_stubs::sceCdRead(...)</code>.</li>\n<li>Generic temporary handlers are available: <code>ret0@0xADDR</code>, <code>ret1@0xADDR</code>, <code>reta0@0xADDR</code>.</li>\n<li>Before manual binding, prefer recompilation from a Ghidra-exported TOML/CSV first. The extra boundaries and synthetic entry points are usually more important than manual early triage.</li>\n<li>The address must be the function start in that exact ELF build.</li>\n<li>Addresses are not portable across different games/regions/builds.</li>\n<li>The handler name must exist in runtime call lists (<code>PS2_SYSCALL_LIST</code> or <code>PS2_STUB_LIST</code>).</li>\n</ul>\n<p dir=\"auto\">Example:</p>\n<div class=\"highlight highlight-source-toml notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"# stripped function binding by address:\nstubs = [&quot;sceCdRead@0x00123456&quot;, &quot;SifLoadModule@0x00127890&quot;]\n# temporary return handlers:\nstubs = [&quot;ret0@0x001D9410&quot;, &quot;ret1@0x001D5BC8&quot;, &quot;reta0@0x0024B7C0&quot;]\n# mixed example:\nstubs = [&quot;printf&quot;, &quot;sceCdRead@0x00123456&quot;, &quot;SifLoadModule@0x00127890&quot;] \"><pre><span class=\"pl-c\"><span class=\"pl-c\">#</span> stripped function binding by address:</span>\n<span class=\"pl-smi\">stubs</span> = [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>sceCdRead@0x00123456<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>SifLoadModule@0x00127890<span class=\"pl-pds\">\"</span></span>]\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> temporary return handlers:</span>\n<span class=\"pl-smi\">stubs</span> = [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>ret0@0x001D9410<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>ret1@0x001D5BC8<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>reta0@0x0024B7C0<span class=\"pl-pds\">\"</span></span>]\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> mixed example:</span>\n<span class=\"pl-smi\">stubs</span> = [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>printf<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>sceCdRead@0x00123456<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>SifLoadModule@0x00127890<span class=\"pl-pds\">\"</span></span>] </pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Runtime</h3></div>\n<p dir=\"auto\">To execute the recompiled code.</p>\n<p dir=\"auto\"><code>ps2xRuntime</code> currently provides:</p>\n<ul dir=\"auto\">\n<li>Guest memory model and function dispatch table.</li>\n<li>Some syscall dispatcher with common kernel IDs.</li>\n<li>Basic GS/VU/file/system stubs.</li>\n<li>Foundation to expand and port your game.</li>\n<li><code>ps2xIOP</code> execution of original IRX modules with generic HLE fallbacks.</li>\n</ul>\n<p dir=\"auto\">See <a href=\"https://github.com/ran-j/PS2Recomp/blob/main/ps2xIOP/README.md\">IOP emulation</a> for module execution and the service boundary.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Game Override Hooks</h3></div>\n<p dir=\"auto\">Game overrides are runtime-side, build-scoped patch modules.</p>\n<p dir=\"auto\">A game override is C++ code that runs during <code>loadELF</code> and can replace EE function bindings by address for one specific game build. IOP RPC/DMA behavior is handled by the <code>ps2xIOP</code> emulator and its runtime transport. This is separate from recompilation output and separate from global runtime stubs/syscalls.</p>\n<p dir=\"auto\">API:</p>\n<ul dir=\"auto\">\n<li>Header: <code>ps2xRuntime/include/game_overrides.h</code></li>\n<li>Register macro: <code>PS2_REGISTER_GAME_OVERRIDE(name, elfName, entry, crc32, applyFn)</code></li>\n<li>Direct bind helper: <code>ps2_game_overrides::bindAddressHandler(runtime, addr, \"handler\")</code></li>\n</ul>\n<p dir=\"auto\">Use Game Override modules when:</p>\n<ul dir=\"auto\">\n<li>You need per-game/per-build routing or patches without polluting global behavior.</li>\n<li>You need to bind many addresses, or install custom replacement logic for a specific title.</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h4 class=\"heading-element\" dir=\"auto\">Recommended Iteration Loop</h4></div>\n<ol dir=\"auto\">\n<li>Run with minimal config and no aggressive skipping.</li>\n<li>Fix hard blockers first (<code>function not found</code>, syscall TODO, critical IO stubs).</li>\n<li>Use temporary return stubs only to classify call importance.</li>\n<li>Promote temporary fixes to real implementations.</li>\n<li>Move per-game hacks into game overrides keyed by ELF metadata.</li>\n<li>Re-test from cold boot after each batch.</li>\n</ol>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Describing Your Game Project</h3></div>\n<p dir=\"auto\">A game project built with PS2Recomp can describe itself in a <code>.recomp.json</code> file at the root of its repository. Lists of recomp and decomp projects, such as <a href=\"https://recomp.fyi\" rel=\"nofollow\">recomp.board</a>, read that file instead of guessing the game, system and status from the README.</p>\n<div class=\"markdown-alert markdown-alert-note\" dir=\"auto\"><p class=\"markdown-alert-title\" dir=\"auto\"><svg data-component=\"Octicon\" class=\"octicon octicon-info mr-2\" viewBox=\"0 0 16 16\" version=\"1.1\" width=\"16\" height=\"16\" aria-hidden=\"true\"><path d=\"M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm8-6.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM6.5 7.75A.75.75 0 0 1 7.25 7h1a.75.75 0 0 1 .75.75v2.75h.25a.75.75 0 0 1 0 1.5h-2a.75.75 0 0 1 0-1.5h.25v-2h-.25a.75.75 0 0 1-.75-.75ZM8 6a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z\"></path></svg>Note</p><p dir=\"auto\">This file is optional: PS2Recomp does not read it and works the same without it. <code>.recomp.json</code> and recomp.board are third-party projects; the PS2Recomp developers have no ties to them.</p>\n</div>\n<p dir=\"auto\">Starter file:</p>\n<div class=\"highlight highlight-source-json notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"{\n  &quot;$schema&quot;: &quot;https://recomp.fyi/schema/v1.json&quot;,\n  &quot;game&quot;: &quot;&lt;title as it shipped&gt;&quot;,\n  &quot;system&quot;: &quot;PS2&quot;,\n  &quot;type&quot;: &quot;recomp&quot;,\n  &quot;toolchain&quot;: &quot;PS2Recomp&quot;,\n  &quot;status&quot;: &quot;in-progress&quot;,\n  &quot;original&quot;: { &quot;region&quot;: &quot;USA&quot;, &quot;serial&quot;: &quot;SLUS-20312&quot; }\n}\"><pre>{\n  <span class=\"pl-ent\">\"$schema\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>https://recomp.fyi/schema/v1.json<span class=\"pl-pds\">\"</span></span>,\n  <span class=\"pl-ent\">\"game\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>&lt;title as it shipped&gt;<span class=\"pl-pds\">\"</span></span>,\n  <span class=\"pl-ent\">\"system\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>PS2<span class=\"pl-pds\">\"</span></span>,\n  <span class=\"pl-ent\">\"type\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>recomp<span class=\"pl-pds\">\"</span></span>,\n  <span class=\"pl-ent\">\"toolchain\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>PS2Recomp<span class=\"pl-pds\">\"</span></span>,\n  <span class=\"pl-ent\">\"status\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>in-progress<span class=\"pl-pds\">\"</span></span>,\n  <span class=\"pl-ent\">\"original\"</span>: { <span class=\"pl-ent\">\"region\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>USA<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-ent\">\"serial\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>SLUS-20312<span class=\"pl-pds\">\"</span></span> }\n}</pre></div>\n<ul dir=\"auto\">\n<li><code>original</code> is the release a user must own. On retail discs the ELF is named after the serial (<code>SLUS_203.12</code> is <code>SLUS-20312</code>), and the prefix gives the region: <code>SLUS</code>/<code>SCUS</code> USA, <code>SLES</code>/<code>SCES</code> Europe, <code>SLPS</code>/<code>SLPM</code>/<code>SCPS</code> Japan.</li>\n<li><code>status</code> is one of <code>exploring</code>, <code>in-progress</code>, <code>playable</code>, <code>released</code>, <code>complete</code>, <code>paused</code>. Edit it when the project moves on: a stale status is worse than none.</li>\n<li>Never put a game file, or a link to one, in the file.</li>\n</ul>\n<p dir=\"auto\">Other fields (Wikidata item, target platforms, maintainers, links, what help is wanted) and the JSON Schema are in the <a href=\"https://recomp.fyi/spec\" rel=\"nofollow\">specification</a>.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Limitations</h3></div>\n<ul dir=\"auto\">\n<li>Performance is very bad for VU and GS</li>\n<li>Hardware emulation is partial and many paths are stubbed.</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Acknowledgments</h3></div>\n<ul dir=\"auto\">\n<li>Inspired by N64Recomp</li>\n<li>Uses ELFIO for ELF parsing</li>\n<li>Uses toml11 for TOML parsing</li>\n<li>Uses fmt for string formatting</li>\n<li>Reference for runtime PCSX2</li>\n</ul>\n</article></div>",
   "releases": [
     {
       "name": "v0.4",
@@ -471,52 +476,25 @@
   "firstCommitAt": "2025-04-12T06:49:35Z",
   "recentIssues": [
     {
-      "number": 441,
-      "title": "EeScheduler time-slices threads of equal priority; the EE kernel never does (hangs ICO at a room transition)",
-      "url": "https://github.com/ran-j/PS2Recomp/issues/441",
-      "createdAt": "2026-11-16T18:35:56Z",
+      "number": 486,
+      "title": "libvu0 HLE stubs compute in host IEEE floats: exponent-255 values become NaN/Inf where the VU0 treats them as finite values (sceVu0ApplyMatrix)",
+      "url": "https://github.com/ran-j/PS2Recomp/issues/486",
+      "createdAt": "2026-12-12T20:27:30Z",
       "comments": 0,
       "labels": [],
       "author": "Boodax78"
     },
     {
-      "number": 439,
-      "title": "VU0 macro-mode VRNEXT / VRGET / VRINIT / VRXOR: the R register semantics are not implemented (VRNEXT never writes ft)",
-      "url": "https://github.com/ran-j/PS2Recomp/issues/439",
-      "createdAt": "2026-11-12T23:05:15Z",
+      "number": 485,
+      "title": "Presentation fallback replaces an entirely black DISPFB frame at FBP 0 with another context buffer",
+      "url": "https://github.com/ran-j/PS2Recomp/issues/485",
+      "createdAt": "2026-12-12T18:45:00Z",
       "comments": 0,
       "labels": [],
       "author": "Boodax78"
-    },
-    {
-      "number": 438,
-      "title": "RFC: support multiple recompiled images in one executable",
-      "url": "https://github.com/ran-j/PS2Recomp/issues/438",
-      "createdAt": "2026-11-10T21:59:22Z",
-      "comments": 0,
-      "labels": [],
-      "author": "Tzeentchnet"
-    },
-    {
-      "number": 435,
-      "title": "Incorrect PROT3W translation in ps2xRecomp",
-      "url": "https://github.com/ran-j/PS2Recomp/issues/435",
-      "createdAt": "2026-11-10T17:45:06Z",
-      "comments": 0,
-      "labels": [],
-      "author": "xhp-creations"
-    },
-    {
-      "number": 434,
-      "title": "PSLLH/PSRLH/PSRAH: shift amounts 16-31 should use sa[3:0] (SSE gives 0 / sign fill)",
-      "url": "https://github.com/ran-j/PS2Recomp/issues/434",
-      "createdAt": "2026-11-10T08:57:08Z",
-      "comments": 0,
-      "labels": [],
-      "author": "dean-k-pearce"
     }
   ],
-  "contributorCount": 23,
+  "contributorCount": 35,
   "punchCard": [
     {
       "day": 0,
@@ -1101,7 +1079,7 @@
     {
       "day": 4,
       "hour": 20,
-      "commits": 0
+      "commits": 1
     },
     {
       "day": 4,
@@ -1126,7 +1104,7 @@
     {
       "day": 5,
       "hour": 1,
-      "commits": 4
+      "commits": 7
     },
     {
       "day": 5,
@@ -1141,22 +1119,22 @@
     {
       "day": 5,
       "hour": 4,
-      "commits": 0
+      "commits": 2
     },
     {
       "day": 5,
       "hour": 5,
-      "commits": 0
+      "commits": 15
     },
     {
       "day": 5,
       "hour": 6,
-      "commits": 0
+      "commits": 1
     },
     {
       "day": 5,
       "hour": 7,
-      "commits": 0
+      "commits": 1
     },
     {
       "day": 5,
@@ -1191,7 +1169,7 @@
     {
       "day": 5,
       "hour": 14,
-      "commits": 1
+      "commits": 2
     },
     {
       "day": 5,
@@ -1360,82 +1338,82 @@
     }
   ],
   "participation": {
-    "all": 127,
-    "owner": 69,
-    "community": 58
+    "all": 131,
+    "owner": 49,
+    "community": 82
   },
   "recentPulls": [
     {
-      "number": 291,
-      "title": "Fix the lane order of eight MMI permutation instructions",
-      "url": "https://github.com/ran-j/PS2Recomp/pull/291",
+      "number": 487,
+      "title": "Recompiler: warn when a branch's delay slot is replaced by a synthetic NOP",
+      "url": "https://github.com/ran-j/PS2Recomp/pull/487",
       "state": "open",
-      "updatedAt": "2026-11-27T08:01:58Z",
-      "author": "VariableDeclared",
+      "updatedAt": "2026-12-13T12:01:45Z",
+      "author": "kswilliames",
       "draft": false
     },
     {
-      "number": 359,
-      "title": "Fix boot hangs from BIOS-only CD search and IOP module loading paths",
-      "url": "https://github.com/ran-j/PS2Recomp/pull/359",
-      "state": "merged",
-      "updatedAt": "2026-11-24T21:58:38Z",
-      "author": "AlenDavid",
-      "draft": false
-    },
-    {
-      "number": 444,
-      "title": "Recompiler: VCALLMSR reads CMSAR0 instead of out-of-bounds vi[27]",
-      "url": "https://github.com/ran-j/PS2Recomp/pull/444",
+      "number": 474,
+      "title": "Run the game's own rand/srand instead of a host stub",
+      "url": "https://github.com/ran-j/PS2Recomp/pull/474",
       "state": "open",
-      "updatedAt": "2026-11-24T20:23:59Z",
-      "author": "Miquelzorno",
+      "updatedAt": "2026-12-12T19:14:18Z",
+      "author": "M-Rocchinotti",
       "draft": false
     },
     {
-      "number": 443,
-      "title": "MMI: use sa[3:0] for PSLLH/PSRLH/PSRAH shift amounts",
-      "url": "https://github.com/ran-j/PS2Recomp/pull/443",
+      "number": 366,
+      "title": "Keep the sub-pixel part of XYZ and XYOFFSET for GS sprites and points",
+      "url": "https://github.com/ran-j/PS2Recomp/pull/366",
       "state": "open",
-      "updatedAt": "2026-11-18T11:48:59Z",
-      "author": "dean-k-pearce",
+      "updatedAt": "2026-12-12T19:00:12Z",
+      "author": "danfreitas97",
       "draft": false
     },
     {
-      "number": 442,
-      "title": "Fix ghidra typo README.md",
-      "url": "https://github.com/ran-j/PS2Recomp/pull/442",
+      "number": 405,
+      "title": "feat(runtime): opt-in scripted input channel (PS2X_INPUT_SCRIPT) and MKB mouse-look layer",
+      "url": "https://github.com/ran-j/PS2Recomp/pull/405",
       "state": "open",
-      "updatedAt": "2026-11-16T22:44:11Z",
-      "author": "rimuy",
+      "updatedAt": "2026-12-12T15:05:43Z",
+      "author": "LeandroSSB",
       "draft": false
     },
     {
-      "number": 420,
-      "title": "Fix false recompilation success and stale FFmpeg DLL staging",
-      "url": "https://github.com/ran-j/PS2Recomp/pull/420",
-      "state": "closed",
-      "updatedAt": "2026-11-13T22:42:23Z",
-      "author": "Sumaiter",
-      "draft": false
-    },
-    {
-      "number": 426,
-      "title": "Fix/manhunt2 persistent diagnostics",
-      "url": "https://github.com/ran-j/PS2Recomp/pull/426",
+      "number": 402,
+      "title": "fix(dmac): drain GIF DMA chains through IRQ tags to the END-tag CHCR readback",
+      "url": "https://github.com/ran-j/PS2Recomp/pull/402",
       "state": "open",
-      "updatedAt": "2026-11-10T23:33:48Z",
-      "author": "LTDCrissOK",
+      "updatedAt": "2026-12-12T15:05:42Z",
+      "author": "LeandroSSB",
       "draft": false
     },
     {
-      "number": 437,
-      "title": "fix: wrap VIF MPG uploads within VU micro memory",
-      "url": "https://github.com/ran-j/PS2Recomp/pull/437",
+      "number": 398,
+      "title": "fix(runtime): anchor SetupThread's automatic main stack at the top of RDRAM and record kernel-managed stack metadata",
+      "url": "https://github.com/ran-j/PS2Recomp/pull/398",
       "state": "open",
-      "updatedAt": "2026-11-10T22:11:59Z",
-      "author": "Tzeentchnet",
+      "updatedAt": "2026-12-12T15:05:42Z",
+      "author": "LeandroSSB",
       "draft": false
+    },
+    {
+      "number": 400,
+      "title": "fix(recomp): EE LQ/SQ force 16-byte alignment as the hardware does",
+      "url": "https://github.com/ran-j/PS2Recomp/pull/400",
+      "state": "open",
+      "updatedAt": "2026-12-12T15:05:35Z",
+      "author": "LeandroSSB",
+      "draft": false
+    },
+    {
+      "number": 201,
+      "title": "fix(vu0): discard macro-mode writes that name vf0 as the destination",
+      "url": "https://github.com/ran-j/PS2Recomp/pull/201",
+      "state": "open",
+      "updatedAt": "2026-12-12T00:29:53Z",
+      "author": "smmathews",
+      "draft": true
     }
   ],
   "fileTree": [
@@ -1502,7 +1480,7 @@
     {
       "name": "CMakeLists.txt",
       "type": "file",
-      "size": 3206,
+      "size": 3569,
       "url": "https://github.com/ran-j/PS2Recomp/blob/main/CMakeLists.txt"
     },
     {
@@ -1520,90 +1498,90 @@
     {
       "name": "README.md",
       "type": "file",
-      "size": 9222,
+      "size": 9223,
       "url": "https://github.com/ran-j/PS2Recomp/blob/main/README.md"
     }
   ],
   "recentCommits": [
     {
-      "sha": "ccc1655",
-      "message": "Fix boot hangs from BIOS-only CD search and IOP module loading paths (#359)",
-      "url": "https://github.com/ran-j/PS2Recomp/commit/ccc1655f4fe015b1615eb1a5d63e15acf6d69561",
-      "date": "2026-11-24T21:58:36Z",
-      "author": "AlenDavid",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/26146736?v=4"
+      "sha": "a25c97a",
+      "message": "Store packet DMA QWC once, in terminate (#378)",
+      "url": "https://github.com/ran-j/PS2Recomp/commit/a25c97a4284aab547cbf6f50758238c8cf4ac827",
+      "date": "2026-12-11T04:37:51Z",
+      "author": "Lautreck",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/8440795?v=4"
     },
     {
-      "sha": "e563698",
-      "message": "GIF: treat FLG=3 like IMAGE everywhere a GIFtag is parsed (#384)",
-      "url": "https://github.com/ran-j/PS2Recomp/commit/e5636981a1c9de368f6b71e819c3dc188dfedbf4",
-      "date": "2026-10-23T00:47:58Z",
-      "author": "Hekel1989",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/28776601?v=4"
+      "sha": "0d4ef9d",
+      "message": "Stop cutting long DMA chains and keep TADR/ASR in DMAC form (#313)",
+      "url": "https://github.com/ran-j/PS2Recomp/commit/0d4ef9de4de209709eb76fdc3d92a9ed2c78fd63",
+      "date": "2026-12-11T04:37:14Z",
+      "author": "GustavoHSCruz",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/66931989?v=4"
     },
     {
-      "sha": "eb8688b",
-      "message": "Emulate PS2 float semantics for EE FPU results and DIV.S/RSQRT.S (#272)",
-      "url": "https://github.com/ran-j/PS2Recomp/commit/eb8688b2fd191129f103a39543002c005b33409c",
-      "date": "2026-10-14T13:47:18Z",
-      "author": "drakolordx7",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/98249188?v=4"
+      "sha": "4977b3d",
+      "message": "Fix VU1 EFU sub-opcode numbering (ERSQRT/ESIN/EATAN/EEXP) (#312)",
+      "url": "https://github.com/ran-j/PS2Recomp/commit/4977b3d221ff77c6644dfa105d76b7afd9538bad",
+      "date": "2026-12-11T04:34:49Z",
+      "author": "yanm1103",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/28579030?v=4"
     },
     {
-      "sha": "2c5fbb9",
-      "message": "Dispatch syscalls 0x79/0x7A to the existing SIF register handlers (#274)",
-      "url": "https://github.com/ran-j/PS2Recomp/commit/2c5fbb9389e11dd95693385969490c9e8e6f57b4",
-      "date": "2026-10-05T19:21:27Z",
-      "author": "llesieur99",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/191315338?v=4"
+      "sha": "0c8516b",
+      "message": "fix: wrap VIF MPG uploads within micro memory (#437)",
+      "url": "https://github.com/ran-j/PS2Recomp/commit/0c8516bf78ca58b158fea65cbdf5a5f4b5c99af4",
+      "date": "2026-12-11T04:34:36Z",
+      "author": "Tzeentchnet",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/58480142?v=4"
     },
     {
-      "sha": "a5d3049",
-      "message": "fix(recomp): register resume points for standalone entry_* functions (#271)",
-      "url": "https://github.com/ran-j/PS2Recomp/commit/a5d30494eea7cb5f1ad5f5e0b3600b15b96e5514",
-      "date": "2026-10-05T14:57:47Z",
-      "author": "drakolordx7",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/98249188?v=4"
+      "sha": "9a095c3",
+      "message": "IOP timrman: count the next timer period from the match, not from the service (#447)",
+      "url": "https://github.com/ran-j/PS2Recomp/commit/9a095c3dc6786198f7d2e63103daabf3caf29c7d",
+      "date": "2026-12-11T04:31:37Z",
+      "author": "Fructose0517",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/8308185?v=4"
     },
     {
-      "sha": "c5a9d02",
-      "message": "Document .recomp.json for game projects in the README (#256)",
-      "url": "https://github.com/ran-j/PS2Recomp/commit/c5a9d02573410a2085a4b4b831b0b68ba3515440",
-      "date": "2026-09-30T04:33:17Z",
-      "author": "neurocontrarian",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/56934000?v=4"
+      "sha": "5810e20",
+      "message": "EE kernel: SleepThread returns the thread id (#460)",
+      "url": "https://github.com/ran-j/PS2Recomp/commit/5810e2075235d04907749aafe937333b6f211267",
+      "date": "2026-12-11T04:31:22Z",
+      "author": "M-Rocchinotti",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/208034367?v=4"
     },
     {
-      "sha": "75d729c",
-      "message": "Feature/iop emulator (#244)",
-      "url": "https://github.com/ran-j/PS2Recomp/commit/75d729ce40d7eed9649fd4bb05628dee520f3d0c",
-      "date": "2026-09-20T00:31:44Z",
-      "author": "ran-j",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/17410205?v=4"
+      "sha": "5261e83",
+      "message": "EE scheduler: restore the initial priority when a thread goes dormant (#459)",
+      "url": "https://github.com/ran-j/PS2Recomp/commit/5261e8348bf0006c4d89d831d9088820f45cdb8f",
+      "date": "2026-12-11T04:31:08Z",
+      "author": "M-Rocchinotti",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/208034367?v=4"
     },
     {
-      "sha": "14b1e5c",
-      "message": "Start the main thread with COP0 Status.IE set (#214)",
-      "url": "https://github.com/ran-j/PS2Recomp/commit/14b1e5cb39b4af7e6fc12f9a29fdc751efde49d7",
-      "date": "2026-08-18T22:50:13Z",
-      "author": "Sinan-Karakaya",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/91690021?v=4"
+      "sha": "acf2354",
+      "message": "EE kernel: return the thread id from Start/Delete/Terminate/WakeupThread (#458)",
+      "url": "https://github.com/ran-j/PS2Recomp/commit/acf2354a345ac0f8f9de2636dd4f4c3c554ef089",
+      "date": "2026-12-11T04:30:57Z",
+      "author": "M-Rocchinotti",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/208034367?v=4"
     },
     {
-      "sha": "d9ea4fb",
-      "message": "Let a thread resume at the instruction after a syscall (#210)",
-      "url": "https://github.com/ran-j/PS2Recomp/commit/d9ea4fb63d77e24bba92aeab91fd29f63155afc9",
-      "date": "2026-08-18T22:49:38Z",
-      "author": "Sinan-Karakaya",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/91690021?v=4"
+      "sha": "4056daf",
+      "message": "Route all four VU memories through the special-address path (#303)",
+      "url": "https://github.com/ran-j/PS2Recomp/commit/4056daf5e46349c2d541d78c125401a145d98aed",
+      "date": "2026-12-11T04:30:34Z",
+      "author": "VariableDeclared",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/7092570?v=4"
     },
     {
-      "sha": "d74a3ce",
-      "message": "Feature/gs refactor (#204)",
-      "url": "https://github.com/ran-j/PS2Recomp/commit/d74a3ce1396ca8b2e1092b807aec0e62133aec83",
-      "date": "2026-08-14T01:49:04Z",
-      "author": "ran-j",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/17410205?v=4"
+      "sha": "4c7e184",
+      "message": "Recompiler: skip Ghidra map entries with an unaligned start address (#456)",
+      "url": "https://github.com/ran-j/PS2Recomp/commit/4c7e1846d994f312131a8fba89abfa0b876090a9",
+      "date": "2026-12-11T04:30:22Z",
+      "author": "M-Rocchinotti",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/208034367?v=4"
     }
   ],
   "branchCount": 2,
@@ -1611,10 +1589,10 @@
   "workflowRuns": [
     {
       "name": "build",
-      "status": "failure",
-      "url": "https://github.com/ran-j/PS2Recomp/actions/runs/45496408310",
-      "branch": "main",
-      "updatedAt": "2026-11-24T22:08:46Z"
+      "status": "action_required",
+      "url": "https://github.com/ran-j/PS2Recomp/actions/runs/49107028398",
+      "branch": "warn-synthetic-delay-slot",
+      "updatedAt": "2026-12-13T12:01:50Z"
     }
   ],
   "community": {
@@ -1625,14 +1603,14 @@
     "hasPullRequestTemplate": false
   },
   "fundingLinks": [],
-  "openIssuesOnly": 56,
-  "openPRs": 174,
+  "openIssuesOnly": 50,
+  "openPRs": 190,
   "releaseCount": 5,
   "discussionsEnabled": false,
   "discussionCount": 0,
   "discussions": [],
-  "closedIssues": 44,
-  "mergedPRs": 91,
+  "closedIssues": 53,
+  "mergedPRs": 115,
   "environmentCount": 1,
   "isFork": false,
   "isInOrganization": false,
@@ -1640,18 +1618,6 @@
   "codeOfConduct": null,
   "latestRelease": null,
   "commitActivity": [
-    {
-      "week": "2025-11-30",
-      "commits": 0
-    },
-    {
-      "week": "2025-12-07",
-      "commits": 0
-    },
-    {
-      "week": "2025-12-14",
-      "commits": 0
-    },
     {
       "week": "2025-12-21",
       "commits": 3
@@ -1847,93 +1813,21 @@
     {
       "week": "2026-11-22",
       "commits": 1
+    },
+    {
+      "week": "2026-11-29",
+      "commits": 0
+    },
+    {
+      "week": "2026-12-06",
+      "commits": 24
+    },
+    {
+      "week": "2026-12-13",
+      "commits": 0
     }
   ],
   "contributionDays": [
-    {
-      "date": "2025-11-30",
-      "count": 0
-    },
-    {
-      "date": "2025-12-01",
-      "count": 0
-    },
-    {
-      "date": "2025-12-02",
-      "count": 0
-    },
-    {
-      "date": "2025-12-03",
-      "count": 0
-    },
-    {
-      "date": "2025-12-04",
-      "count": 0
-    },
-    {
-      "date": "2025-12-05",
-      "count": 0
-    },
-    {
-      "date": "2025-12-06",
-      "count": 0
-    },
-    {
-      "date": "2025-12-07",
-      "count": 0
-    },
-    {
-      "date": "2025-12-08",
-      "count": 0
-    },
-    {
-      "date": "2025-12-09",
-      "count": 0
-    },
-    {
-      "date": "2025-12-10",
-      "count": 0
-    },
-    {
-      "date": "2025-12-11",
-      "count": 0
-    },
-    {
-      "date": "2025-12-12",
-      "count": 0
-    },
-    {
-      "date": "2025-12-13",
-      "count": 0
-    },
-    {
-      "date": "2025-12-14",
-      "count": 0
-    },
-    {
-      "date": "2025-12-15",
-      "count": 0
-    },
-    {
-      "date": "2025-12-16",
-      "count": 0
-    },
-    {
-      "date": "2025-12-17",
-      "count": 0
-    },
-    {
-      "date": "2025-12-18",
-      "count": 0
-    },
-    {
-      "date": "2025-12-19",
-      "count": 0
-    },
-    {
-      "date": "2025-12-20",
-      "count": 0
-    },
     {
       "date": "2025-12-21",
       "count": 0
@@ -3305,10 +3199,94 @@
     {
       "date": "2026-11-28",
       "count": 0
+    },
+    {
+      "date": "2026-11-29",
+      "count": 0
+    },
+    {
+      "date": "2026-11-30",
+      "count": 0
+    },
+    {
+      "date": "2026-12-01",
+      "count": 0
+    },
+    {
+      "date": "2026-12-02",
+      "count": 0
+    },
+    {
+      "date": "2026-12-03",
+      "count": 0
+    },
+    {
+      "date": "2026-12-04",
+      "count": 0
+    },
+    {
+      "date": "2026-12-05",
+      "count": 0
+    },
+    {
+      "date": "2026-12-06",
+      "count": 0
+    },
+    {
+      "date": "2026-12-07",
+      "count": 0
+    },
+    {
+      "date": "2026-12-08",
+      "count": 0
+    },
+    {
+      "date": "2026-12-09",
+      "count": 0
+    },
+    {
+      "date": "2026-12-10",
+      "count": 1
+    },
+    {
+      "date": "2026-12-11",
+      "count": 23
+    },
+    {
+      "date": "2026-12-12",
+      "count": 0
+    },
+    {
+      "date": "2026-12-13",
+      "count": 0
+    },
+    {
+      "date": "2026-12-14",
+      "count": 0
+    },
+    {
+      "date": "2026-12-15",
+      "count": 0
+    },
+    {
+      "date": "2026-12-16",
+      "count": 0
+    },
+    {
+      "date": "2026-12-17",
+      "count": 0
+    },
+    {
+      "date": "2026-12-18",
+      "count": 0
+    },
+    {
+      "date": "2026-12-19",
+      "count": 0
     }
   ],
   "factsVersion": 3,
-  "factsUpdatedAt": "2026-11-28T08:12:36.706Z",
+  "factsUpdatedAt": "2026-12-13T20:26:02.637Z",
   "aiSummary": {
     "oneLiner": "A static recompiler for PlayStation 2 games, converting MIPS binaries to native executable formats.",
     "whatItDoes": "PS2Recomp is an experimental toolchain that statically recompiles PlayStation 2 game binaries into native C++ code. Unlike traditional emulators that interpret instructions dynamically at runtime, this project translates the original MIPS architecture code ahead-of-time, allowing games to run natively on modern operating systems. It parses the game's ELF executable, handles complex instruction translation, and outputs source files that can be compiled with standard modern toolchains like MSVC or GCC. This novel approach provides significantly higher performance and lays the foundation for deep modding, wide-screen support, and reverse engineering of classic titles.",
@@ -3352,21 +3330,6 @@
     "version": 5
   },
   "codeFrequency": [
-    {
-      "week": "2025-11-30",
-      "additions": 0,
-      "deletions": 0
-    },
-    {
-      "week": "2025-12-07",
-      "additions": 0,
-      "deletions": 0
-    },
-    {
-      "week": "2025-12-14",
-      "additions": 0,
-      "deletions": 0
-    },
     {
       "week": "2025-12-21",
       "additions": 1749,
@@ -3611,6 +3574,21 @@
       "week": "2026-11-22",
       "additions": 14473,
       "deletions": 877
+    },
+    {
+      "week": "2026-11-29",
+      "additions": 0,
+      "deletions": 0
+    },
+    {
+      "week": "2026-12-06",
+      "additions": 1149,
+      "deletions": 130
+    },
+    {
+      "week": "2026-12-13",
+      "additions": 0,
+      "deletions": 0
     }
   ]
 }
