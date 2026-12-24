@@ -1,0 +1,3340 @@
+{
+  "id": "deepseek-ai/3FS",
+  "snapshots": [
+    {
+      "date": "2026-12-24",
+      "stars": 12645,
+      "forks": 1325
+    }
+  ],
+  "trendingHistory": [
+    {
+      "date": "2026-12-24",
+      "period": "weekly",
+      "rank": 2,
+      "starsGained": 1847
+    }
+  ],
+  "owner": "deepseek-ai",
+  "ownerAvatarUrl": "https://avatars.githubusercontent.com/u/148330874?v=4",
+  "ownerType": "Organization",
+  "name": "3FS",
+  "description": " A high-performance distributed file system designed to address the challenges of AI training and inference workloads. ",
+  "url": "https://github.com/deepseek-ai/3FS",
+  "homepage": null,
+  "license": "MIT",
+  "language": "C++",
+  "topics": [
+    "ai-infra",
+    "distributed-file-system",
+    "erasure-coding",
+    "kvcache",
+    "rdma"
+  ],
+  "stars": 12645,
+  "forks": 1325,
+  "watchers": 107,
+  "openIssues": 239,
+  "createdAt": "2025-02-27T13:36:53Z",
+  "pushedAt": "2026-12-23T07:09:17Z",
+  "defaultBranch": "vnext",
+  "archived": false,
+  "updatedAt": "2026-12-24T12:50:29.197Z",
+  "readmeExcerpt": "# Fire-Flyer File System (3FS)\n\n\n\n\n> [!NOTE]\n> Compared with `main`, this `vnext` branch adds **erasure coding (EC)** support and a dedicated **[KVCache client](src/client/kvcache/lib/README.md)**. Whereas KVCache was previously stored as regular files, the new client accesses the storage service directly via its chunk API.\n\nThe Fire-Flyer File System (3FS) is a high-performance distributed file system designed to address the challenges of AI training and inference workloads. It leverages modern SSDs and RDMA networks to provide a shared storage layer that simplifies development of distributed applications. Key features and benefits of 3FS include:\n\n- Performance and Usability\n  - **Disaggregated Architecture**: Combines the throughput of thousands of SSDs and the network bandwidth of hundreds of storage nodes, enabling applications to access storage resources in a locality-oblivious manner.\n  - **Strong Consistency**: Implements Chain Replication with Apportioned Queries (CRAQ) for strong consistency, making application code simple and easy to reason about.\n  - **File Interfaces**: Develops stateless metadata services backed by a transactional key-value store (e.g., FoundationDB). The file interface is well known and used everywhere. There is no need to learn a new storage API.\n  - **High-Performance I/O Interfaces**: Provides FUSE and USRBIO (user-space ring-based I/O) interfaces, as well as native filesystem and blob clients for applications that need direct access without a FUSE mount.\n\n- Diverse Workloads\n  - **Data Preparation**: Organizes outputs of data analytics pipelines into hierarchical directory structures and manages a large volume of intermediate outputs efficiently.\n  - **Dataloaders**: Eliminates the need for prefetching or shuffling datasets by enabling random access to training samples across compute nodes.\n  - **Checkpointing**: Supports high-throughput parallel checkpointing for large-scale training.\n  - **KVCache for Inference**: Provides a cost-effective alternative to DRAM-based caching, offering high throughput and significantly larger capacity.\n\n<p align=\"center\">\n  <img src=\"docs/images/3fs_architecture.png\" alt=\"3FS Architecture\" width=\"600\">\n</p>\n\n## Documentation\n\n* [3FS Paper (PDF)](docs/3fs_paper.pdf)\n* [Native Filesystem Client](src/client/fs/README.md)\n* [Python USRBIO and FUSE I/O Bindings](src/lib/py/README.md)\n* [KVCache Client SDK](src/client/kvcache/lib/README.md)\n* [Blob KV Client](src/client/blob_kv/README.md)\n* [Chunk Engine](src/storage/chunk_engine/README.md)\n* [WebUI](src/client/hf3fs-webui/README.md)\n* [Trash CLI](src/client/trash_cli/README.md) and [hf3fs_cli Utilities](hf3fs_utils/README.md)\n* [Data Placement](deploy/data_placement/README.md)\n* [Running 3FS Containers](docker/README.md)\n\nAdditional component documentation can be found under `src/`.\n\n## Performance\n\n### 1. Cluster-scale bandwidth\n\nThe following figure shows the cluster-wide read and write bandwidth over one day on a 240-node production 3FS cluster while post-training and evaluation jobs run concurrently. Each storage node is equipped with a 96-core CPU, 12×96GB DDR5 6400 MHz RAM, 20×30.72TB PCIe 5.0×4 SSDs, and 2×400Gbps RDMA NICs. Aggregate read bandwidth averages 0.96 TiB/s and peaks at 4.67 TiB/s, while aggregate write bandwidth averages 0.25 TiB/s and peaks at 3.23 TiB/s; every 20 minutes, write bandwidth bursts to around 3 TiB/s for about 6 seconds during checkpoint writes.\n\n<p align=\"center\">\n  <img src=\"docs/images/cluster_scale_bandwidth.png\" alt=\"Cluster-scale read and write bandwidth over one day\" width=\"600\">\n</p>\n\nTo benchmark a 3FS mount with fio, see the [USRBIO fio engine](benchmarks/fio_usrbio/README.md).\n\n### 2. KVCache\n\nKVCache is a technique used to optimize the LLM inference process. It avoids redundant computations by caching the key and value vectors of previous tokens in the decoder layers.\n\nIn our production LLM serving deployment, a dedicated 300-node 3FS instance stores ~100 PiB of KVCache. Over one day, it sustains an average aggregate read bandwidth of 6.3 TiB/s (peaking at 10.8 TiB/s) and an average write bandwidth of 530 GiB/s (peaking at 858 GiB/s) with a 14.7 ms median read latency per request. The large dedicated capacity maintains high KVCache hit rates (averaging ~95.0% for DeepSeek-V4-Flash and 97.6% for DeepSeek-V4-Pro) and day-level TTLs (at least 2.7 days for API and 7.7 days for chatbot) across a full week.\n\n<p align=\"center\">\n  <img src=\"docs/images/kvcache_bw_latency.png\" alt=\"KVCache aggregate read/write bandwidth and latency over one day\" width=\"600\">\n</p>\n<p align=\"center\">\n  <img src=\"docs/images/kvcache_hit_ttl_week.png\" alt=\"KVCache hit rate and observed TTL lower bound over one week\" width=\"600\">\n</p>\n\n## Check out source code\n\nAfter cloning the repository, check out the submodules:\n\n```bash\ngit submodule update --init --recursive\n```\n\n## Install dependencies\n\nTarget hosts require SSE4.2 and AVX2 on x86_64, or ARMv8-A with LSE on ARM64.\n\n### Docker build environment (recommended)\n\nThe repository includes a reproducible Ubuntu 24.04 build environment in `docker/Dockerfile.build-env`. It provides clang-18/lld-18, CMake, Ninja, Meson, Rust 1.100.1, `uv`, `nasm`, and the system libraries required by 3FS and its third-party dependencies.\n\n```bash\ndocker build -f docker/Dockerfile.build-env -t 3fs-build-env:dev docker\ndocker run --rm -it -v \"$PWD\":/workspace -w /workspace 3fs-build-env:dev bash\n```\n\nThe Dockerfile supports `BASE_IMAGE`, `RUSTUP_INIT_URL`, `RUSTUP_DIST_SERVER`, `RUSTUP_UPDATE_ROOT`, `RUST_VERSION`, `UV_RELEASE_URL`, and `UV_VERSION` build arguments (for example, to use a different base image or release mirror). Build-tree binaries embed `$ORIGIN`-relative `RUNPATH` entries (`CMAKE_BUILD_RPATH_USE_ORIGIN`) for bundled `libfdb_c.so` and `libjemalloc.so.2`, but running container-built binaries directly on the host still requires compatible host glibc and system libraries (matching Ubuntu 24.04); otherwise run them inside the container or build natively.\n\n### Native prerequisites (Ubuntu 24.04)\n\nTo build outside Docker, install the packages listed in [docker/Dockerfile.build-env](docker/Dockerfile.build-env) (or equivalents for your distribution). Key requirements:\n\n- Clang/LLVM 18 (`clang-18`, `clang++-18`, `lld-18`, `g++` for `libstdc++`, plus `clang-format-18`, `clang-tidy-18`, `libclang-rt-18-dev`, and `llvm-18` for formatting, sanitizers, and coverage)\n- CMake 3.25+, Ninja or Unix Makefiles, Meson, `make`, autotools (`autoconf`, `automake`, `libtool`, `m4`), pkg-config, Git, `python3-dev`, and `nasm` (on x86_64)\n- Rust 1.95+ (the build image uses Rust 1.100.1)\n- System libraries from `docker/Dockerfile.build-env` (Boost, gflags, and glog are built from source by CMake, so their system packages are unnecessary)\n\nDuring configure, CMake automatically downloads the pinned Boost 1.83.0 archive and FoundationDB client package (plus `fdbserver` and `fdbcli` for test builds). For offline or mirrored builds, pass `-DHF3FS_BOOST_URL` for Boost and `-DHF3FS_FDB_ROOT` (local prefix) or `-DHF3FS_FDB_RELEASE_URL` (mirror) for FoundationDB; see [cmake/Boost.cmake](cmake/Boost.cmake) and [cmake/FoundationDB.cmake](cmake/FoundationDB.cmake) for details. libfuse, Apache Arrow, and (if needed) libpqxx are also downloaded and compiled during the build.\n\n## Build 3FS\n\nFor a full `RelWithDebInfo` build with tests enabled and 8 parallel jobs, plan for roughly **32 GiB of RAM and 60 GiB of free disk space**. Check available resources with `free -h` and `df -h .`. Reduce `jobs` if the host or container has less memory. Allow extra disk space for Docker images, caches and additional build presets.\n\n```bash\njobs=8\ncmake -S . -B build \\\n      -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_C_COMPILER=clang-18 \\\n      -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \\\n      -DHF3FS_DEPENDENCY_BUILD_JOBS=\"$jobs\" \\\n      -DHF3FS_SHUFFLE_METHOD=g++10\ncmake --build build -j \"$jobs\"\n```\n\nThe main build and nested dependency builds can run concurrently. If you run out of memory, set `jobs=4` and rerun both CMake commands with the same `build/` directory to reuse completed work. If you don't need tests, add `-DBUILD_TESTING=OFF` to the configure command to save disk space.\n\nC++ component binaries are built under `build/bin/` (`storage_main`, `meta_main`, `mgmtd_main`, `admin_cli`, `hf3fs_fuse_main`, `hf3fs_fuse_ro_main`, `gc_worker_main`, `ec_worker_main`, `meta_cache_directory_main`, `monitor_collector_main`), and Rust binaries (`hf3fs-webui`, `trash_cli`, `trash_cleaner`) under `build/cargo-target/<profile>/` (override with `-DHF3FS_CARGO_TARGET_DIR=<dir>`).\n\n`cmake --install build --prefix <dir>` installs binaries, bundled `libjemalloc.so.2`/`libfdb_c.so`, and default configs into a dedicated prefix such as `/opt/hf3fs` (default: `build/install`; avoid `/usr` or `/usr/local` so bundled libraries and `fusermount3` do not shadow system packages).\n\n[CMakePresets.json](CMakePresets.json) also defines `release`, `dev`, `asan`, and `tsan` Ninja presets that build under `build/<preset>` (for example, `cmake --preset release -DHF3FS_DEPENDENCY_BUILD_JOBS=8 && cmake --build --preset release -j 8`). The `release` preset sets `BUILD_TESTING=OFF` (skipping tests and `fdbserver`/`fdbcli` downloads). The other presets enable tests by default.\n\n### CMake options\n\n[cmake/Options.cmake](cmake/Options.cmake) defines all project options (pass as `-DNAME=value` at configure time). Common options:\n\n- `BUILD_TESTING=OFF`: skip tests and test-only dependencies (enabled by default).\n- `HF3FS_BUILD_BENCHMARKS=ON` / `HF3FS_BUILD_TOOLS=OFF`: toggle microbenchmarks (`benchmarks/`) and development tools (`tools/`).\n- `HF3FS_DEPENDENCY_BUILD_JOBS=<n>`: parallelism for nested dependency builds (defaults to CPU count capped at 48; Arrow also honors `HF3FS_ARROW_BUILD_JOBS`, Cargo honors `CARGO_BUILD_JOBS`).\n- `HF3FS_ENABLE_CLANG_TIDY=ON` / `HF3FS_ENABLE_COVERAGE=ON` / `HF3FS_ENABLE_FRAME_POINTER=ON`: enable clang-tidy, coverage, or frame pointers (`perf record --call-graph fp`).\n- `HF3FS_ENABLE_LTO=ON`: enable IPO/ThinLTO for optimized 3FS targets without sanitizers (default `OFF`).\n- `HF3FS_ENABLE_ASSERTIONS=AUTO|ON|OFF`: control assertions (`AUTO` enables them for `Debug` and `FastDebug` only).\n- `HF3FS_SANITIZER=OFF|ASAN|MSAN|UBSAN|TSAN`: select a sanitizer (default `OFF`).\n- `HF3FS_ALLOCATOR_MODE=DEFAULT|OVERRIDE|OVERRIDE_WITH_SIZE`: configure the global C++ allocator (keep `DEFAULT` for the C++ SDKs).\n- `HF3FS_ROCKSDB_PORTABLE=OFF`: let RocksDB use `-march=native` on x86_64 instead of portable builds.\n- `-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache`: enable optional `ccache` caching.\n\n### HF3FS_SHUFFLE_METHOD\n\nBinaries built with different implementations of `std::shuffle` may be [incompatible](https://github.com/deepseek-ai/3FS/issues/368). Set `HF3FS_SHUFFLE_METHOD` to `g++10` (the default), `g++11`, or `stdshuffle`:\n\n- For existing clusters, match the shuffle algorithm used at deployment.\n- For new clusters, choose `g++10` or `g++11` and keep that choice for all future builds.\n\n### Build component runtime images\n\nFor preset builds, use `build/<preset>` (for example, `build/release`) wherever the commands below use `build`.\n\nTo build all component runtime images from a native build on a host with Docker installed:\n\n```bash\ndocker/build-components.sh --build-dir build --tag dev\n```\n\nPass component names (see `docker/build-components.sh --help`) to build a subset, and use `--base-image`, `--registry`, and `--push` to customize the base image and publishing. For example, to build only `storage` and `trash-cli`:\n\n```bash\ndocker/build-components.sh --build-dir build --tag dev storage trash-cli\n```\n\nIf you built inside `docker/Dockerfile.build-env` (which does not include a Docker CLI), collect the runtime files inside the build container first, then build the images on the Docker host (pass the same component names to bo",
+  "languages": {
+    "C++": 18066144,
+    "C": 10855991,
+    "Rust": 3204053,
+    "Python": 920639,
+    "Shell": 152935,
+    "CMake": 115735,
+    "CSS": 96965,
+    "JavaScript": 85877,
+    "HTML": 38615,
+    "Dockerfile": 6566,
+    "Makefile": 702
+  },
+  "releases": [],
+  "commitCount": 6,
+  "contributors": [
+    {
+      "login": "mrin9",
+      "url": "https://github.com/mrin9",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/5056899?v=4",
+      "contributions": 1
+    },
+    {
+      "login": "SF-Zhou",
+      "url": "https://github.com/SF-Zhou",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/7477599?v=4",
+      "contributions": 1
+    },
+    {
+      "login": "pty3595",
+      "url": "https://github.com/pty3595",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/112823272?v=4",
+      "contributions": 1
+    },
+    {
+      "login": "yigitkucuk",
+      "url": "https://github.com/yigitkucuk",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/91060732?v=4",
+      "contributions": 1
+    },
+    {
+      "login": "nautaa",
+      "url": "https://github.com/nautaa",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/25190284?v=4",
+      "contributions": 1
+    }
+  ],
+  "readmeHtml": "<div id=\"readme\" class=\"md\" data-path=\"README.md\"><article class=\"markdown-body entry-content container-lg\" itemprop=\"text\"><div class=\"markdown-heading\" dir=\"auto\"><h1 class=\"heading-element\" dir=\"auto\">Fire-Flyer File System (3FS)</h1></div>\n<p dir=\"auto\"><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/LICENSE\"><img src=\"https://camo.githubusercontent.com/a8b72c85eec6254ecddd63880ff7cc31ea5945d0459627df4fcd40b500cdce28/68747470733a2f2f696d672e736869656c64732e696f2f62616467652f4c4943454e53452d4d49542d626c75652e737667\" alt=\"License\" data-canonical-src=\"https://img.shields.io/badge/LICENSE-MIT-blue.svg\" style=\"max-width: 100%;\"></a>\n<a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/docs/3fs_paper.pdf\"><img src=\"https://camo.githubusercontent.com/06d59b800ae34aefef16266420c594fa6b9aa08e2453738d837787fa716f54a9/68747470733a2f2f696d672e736869656c64732e696f2f62616467652f50617065722d5044462d6233316231622e737667\" alt=\"Paper\" data-canonical-src=\"https://img.shields.io/badge/Paper-PDF-b31b1b.svg\" style=\"max-width: 100%;\"></a></p>\n<div class=\"markdown-alert markdown-alert-note\" dir=\"auto\"><p class=\"markdown-alert-title\" dir=\"auto\"><svg data-component=\"Octicon\" class=\"octicon octicon-info mr-2\" viewBox=\"0 0 16 16\" version=\"1.1\" width=\"16\" height=\"16\" aria-hidden=\"true\"><path d=\"M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm8-6.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM6.5 7.75A.75.75 0 0 1 7.25 7h1a.75.75 0 0 1 .75.75v2.75h.25a.75.75 0 0 1 0 1.5h-2a.75.75 0 0 1 0-1.5h.25v-2h-.25a.75.75 0 0 1-.75-.75ZM8 6a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z\"></path></svg>Note</p><p dir=\"auto\">Compared with <code>main</code>, this <code>vnext</code> branch adds <strong>erasure coding (EC)</strong> support and a dedicated <strong><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/src/client/kvcache/lib/README.md\">KVCache client</a></strong>. Whereas KVCache was previously stored as regular files, the new client accesses the storage service directly via its chunk API.</p>\n</div>\n<p dir=\"auto\">The Fire-Flyer File System (3FS) is a high-performance distributed file system designed to address the challenges of AI training and inference workloads. It leverages modern SSDs and RDMA networks to provide a shared storage layer that simplifies development of distributed applications. Key features and benefits of 3FS include:</p>\n<ul dir=\"auto\">\n<li>\n<p dir=\"auto\">Performance and Usability</p>\n<ul dir=\"auto\">\n<li><strong>Disaggregated Architecture</strong>: Combines the throughput of thousands of SSDs and the network bandwidth of hundreds of storage nodes, enabling applications to access storage resources in a locality-oblivious manner.</li>\n<li><strong>Strong Consistency</strong>: Implements Chain Replication with Apportioned Queries (CRAQ) for strong consistency, making application code simple and easy to reason about.</li>\n<li><strong>File Interfaces</strong>: Develops stateless metadata services backed by a transactional key-value store (e.g., FoundationDB). The file interface is well known and used everywhere. There is no need to learn a new storage API.</li>\n<li><strong>High-Performance I/O Interfaces</strong>: Provides FUSE and USRBIO (user-space ring-based I/O) interfaces, as well as native filesystem and blob clients for applications that need direct access without a FUSE mount.</li>\n</ul>\n</li>\n<li>\n<p dir=\"auto\">Diverse Workloads</p>\n<ul dir=\"auto\">\n<li><strong>Data Preparation</strong>: Organizes outputs of data analytics pipelines into hierarchical directory structures and manages a large volume of intermediate outputs efficiently.</li>\n<li><strong>Dataloaders</strong>: Eliminates the need for prefetching or shuffling datasets by enabling random access to training samples across compute nodes.</li>\n<li><strong>Checkpointing</strong>: Supports high-throughput parallel checkpointing for large-scale training.</li>\n<li><strong>KVCache for Inference</strong>: Provides a cost-effective alternative to DRAM-based caching, offering high throughput and significantly larger capacity.</li>\n</ul>\n</li>\n</ul>\n<p align=\"center\" dir=\"auto\">\n  <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://github.com/deepseek-ai/3FS/blob/vnext/docs/images/3fs_architecture.png\"><img src=\"https://raw.githubusercontent.com/deepseek-ai/3FS/vnext/docs/images/3fs_architecture.png\" alt=\"3FS Architecture\" width=\"600\" style=\"max-width: 100%;\"></a>\n</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Documentation</h2></div>\n<ul dir=\"auto\">\n<li><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/docs/3fs_paper.pdf\">3FS Paper (PDF)</a></li>\n<li><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/src/client/fs/README.md\">Native Filesystem Client</a></li>\n<li><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/src/lib/py/README.md\">Python USRBIO and FUSE I/O Bindings</a></li>\n<li><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/src/client/kvcache/lib/README.md\">KVCache Client SDK</a></li>\n<li><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/src/client/blob_kv/README.md\">Blob KV Client</a></li>\n<li><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/src/storage/chunk_engine/README.md\">Chunk Engine</a></li>\n<li><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/src/client/hf3fs-webui/README.md\">WebUI</a></li>\n<li><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/src/client/trash_cli/README.md\">Trash CLI</a> and <a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/hf3fs_utils/README.md\">hf3fs_cli Utilities</a></li>\n<li><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/deploy/data_placement/README.md\">Data Placement</a></li>\n<li><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/docker/README.md\">Running 3FS Containers</a></li>\n</ul>\n<p dir=\"auto\">Additional component documentation can be found under <code>src/</code>.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Performance</h2></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">1. Cluster-scale bandwidth</h3></div>\n<p dir=\"auto\">The following figure shows the cluster-wide read and write bandwidth over one day on a 240-node production 3FS cluster while post-training and evaluation jobs run concurrently. Each storage node is equipped with a 96-core CPU, 12×96GB DDR5 6400 MHz RAM, 20×30.72TB PCIe 5.0×4 SSDs, and 2×400Gbps RDMA NICs. Aggregate read bandwidth averages 0.96 TiB/s and peaks at 4.67 TiB/s, while aggregate write bandwidth averages 0.25 TiB/s and peaks at 3.23 TiB/s; every 20 minutes, write bandwidth bursts to around 3 TiB/s for about 6 seconds during checkpoint writes.</p>\n<p align=\"center\" dir=\"auto\">\n  <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://github.com/deepseek-ai/3FS/blob/vnext/docs/images/cluster_scale_bandwidth.png\"><img src=\"https://raw.githubusercontent.com/deepseek-ai/3FS/vnext/docs/images/cluster_scale_bandwidth.png\" alt=\"Cluster-scale read and write bandwidth over one day\" width=\"600\" style=\"max-width: 100%;\"></a>\n</p>\n<p dir=\"auto\">To benchmark a 3FS mount with fio, see the <a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/benchmarks/fio_usrbio/README.md\">USRBIO fio engine</a>.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">2. KVCache</h3></div>\n<p dir=\"auto\">KVCache is a technique used to optimize the LLM inference process. It avoids redundant computations by caching the key and value vectors of previous tokens in the decoder layers.</p>\n<p dir=\"auto\">In our production LLM serving deployment, a dedicated 300-node 3FS instance stores ~100 PiB of KVCache. Over one day, it sustains an average aggregate read bandwidth of 6.3 TiB/s (peaking at 10.8 TiB/s) and an average write bandwidth of 530 GiB/s (peaking at 858 GiB/s) with a 14.7 ms median read latency per request. The large dedicated capacity maintains high KVCache hit rates (averaging ~95.0% for DeepSeek-V4-Flash and 97.6% for DeepSeek-V4-Pro) and day-level TTLs (at least 2.7 days for API and 7.7 days for chatbot) across a full week.</p>\n<p align=\"center\" dir=\"auto\">\n  <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://github.com/deepseek-ai/3FS/blob/vnext/docs/images/kvcache_bw_latency.png\"><img src=\"https://raw.githubusercontent.com/deepseek-ai/3FS/vnext/docs/images/kvcache_bw_latency.png\" alt=\"KVCache aggregate read/write bandwidth and latency over one day\" width=\"600\" style=\"max-width: 100%;\"></a>\n</p>\n<p align=\"center\" dir=\"auto\">\n  <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://github.com/deepseek-ai/3FS/blob/vnext/docs/images/kvcache_hit_ttl_week.png\"><img src=\"https://raw.githubusercontent.com/deepseek-ai/3FS/vnext/docs/images/kvcache_hit_ttl_week.png\" alt=\"KVCache hit rate and observed TTL lower bound over one week\" width=\"600\" style=\"max-width: 100%;\"></a>\n</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Check out source code</h2></div>\n<p dir=\"auto\">After cloning the repository, check out the submodules:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"git submodule update --init --recursive\"><pre>git submodule update --init --recursive</pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Install dependencies</h2></div>\n<p dir=\"auto\">Target hosts require SSE4.2 and AVX2 on x86_64, or ARMv8-A with LSE on ARM64.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Docker build environment (recommended)</h3></div>\n<p dir=\"auto\">The repository includes a reproducible Ubuntu 24.04 build environment in <code>docker/Dockerfile.build-env</code>. It provides clang-18/lld-18, CMake, Ninja, Meson, Rust 1.100.1, <code>uv</code>, <code>nasm</code>, and the system libraries required by 3FS and its third-party dependencies.</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"docker build -f docker/Dockerfile.build-env -t 3fs-build-env:dev docker\ndocker run --rm -it -v &quot;$PWD&quot;:/workspace -w /workspace 3fs-build-env:dev bash\"><pre>docker build -f docker/Dockerfile.build-env -t 3fs-build-env:dev docker\ndocker run --rm -it -v <span class=\"pl-s\"><span class=\"pl-pds\">\"</span><span class=\"pl-smi\">$PWD</span><span class=\"pl-pds\">\"</span></span>:/workspace -w /workspace 3fs-build-env:dev bash</pre></div>\n<p dir=\"auto\">The Dockerfile supports <code>BASE_IMAGE</code>, <code>RUSTUP_INIT_URL</code>, <code>RUSTUP_DIST_SERVER</code>, <code>RUSTUP_UPDATE_ROOT</code>, <code>RUST_VERSION</code>, <code>UV_RELEASE_URL</code>, and <code>UV_VERSION</code> build arguments (for example, to use a different base image or release mirror). Build-tree binaries embed <code>$ORIGIN</code>-relative <code>RUNPATH</code> entries (<code>CMAKE_BUILD_RPATH_USE_ORIGIN</code>) for bundled <code>libfdb_c.so</code> and <code>libjemalloc.so.2</code>, but running container-built binaries directly on the host still requires compatible host glibc and system libraries (matching Ubuntu 24.04); otherwise run them inside the container or build natively.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Native prerequisites (Ubuntu 24.04)</h3></div>\n<p dir=\"auto\">To build outside Docker, install the packages listed in <a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/docker/Dockerfile.build-env\">docker/Dockerfile.build-env</a> (or equivalents for your distribution). Key requirements:</p>\n<ul dir=\"auto\">\n<li>Clang/LLVM 18 (<code>clang-18</code>, <code>clang++-18</code>, <code>lld-18</code>, <code>g++</code> for <code>libstdc++</code>, plus <code>clang-format-18</code>, <code>clang-tidy-18</code>, <code>libclang-rt-18-dev</code>, and <code>llvm-18</code> for formatting, sanitizers, and coverage)</li>\n<li>CMake 3.25+, Ninja or Unix Makefiles, Meson, <code>make</code>, autotools (<code>autoconf</code>, <code>automake</code>, <code>libtool</code>, <code>m4</code>), pkg-config, Git, <code>python3-dev</code>, and <code>nasm</code> (on x86_64)</li>\n<li>Rust 1.95+ (the build image uses Rust 1.100.1)</li>\n<li>System libraries from <code>docker/Dockerfile.build-env</code> (Boost, gflags, and glog are built from source by CMake, so their system packages are unnecessary)</li>\n</ul>\n<p dir=\"auto\">During configure, CMake automatically downloads the pinned Boost 1.83.0 archive and FoundationDB client package (plus <code>fdbserver</code> and <code>fdbcli</code> for test builds). For offline or mirrored builds, pass <code>-DHF3FS_BOOST_URL</code> for Boost and <code>-DHF3FS_FDB_ROOT</code> (local prefix) or <code>-DHF3FS_FDB_RELEASE_URL</code> (mirror) for FoundationDB; see <a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/cmake/Boost.cmake\">cmake/Boost.cmake</a> and <a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/cmake/FoundationDB.cmake\">cmake/FoundationDB.cmake</a> for details. libfuse, Apache Arrow, and (if needed) libpqxx are also downloaded and compiled during the build.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Build 3FS</h2></div>\n<p dir=\"auto\">For a full <code>RelWithDebInfo</code> build with tests enabled and 8 parallel jobs, plan for roughly <strong>32 GiB of RAM and 60 GiB of free disk space</strong>. Check available resources with <code>free -h</code> and <code>df -h .</code>. Reduce <code>jobs</code> if the host or container has less memory. Allow extra disk space for Docker images, caches and additional build presets.</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"jobs=8\ncmake -S . -B build \\\n      -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_C_COMPILER=clang-18 \\\n      -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \\\n      -DHF3FS_DEPENDENCY_BUILD_JOBS=&quot;$jobs&quot; \\\n      -DHF3FS_SHUFFLE_METHOD=g++10\ncmake --build build -j &quot;$jobs&quot;\"><pre>jobs=8\ncmake -S <span class=\"pl-c1\">.</span> -B build \\\n      -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_C_COMPILER=clang-18 \\\n      -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \\\n      -DHF3FS_DEPENDENCY_BUILD_JOBS=<span class=\"pl-s\"><span class=\"pl-pds\">\"</span><span class=\"pl-smi\">$jobs</span><span class=\"pl-pds\">\"</span></span> \\\n      -DHF3FS_SHUFFLE_METHOD=g++10\ncmake --build build -j <span class=\"pl-s\"><span class=\"pl-pds\">\"</span><span class=\"pl-smi\">$jobs</span><span class=\"pl-pds\">\"</span></span></pre></div>\n<p dir=\"auto\">The main build and nested dependency builds can run concurrently. If you run out of memory, set <code>jobs=4</code> and rerun both CMake commands with the same <code>build/</code> directory to reuse completed work. If you don't need tests, add <code>-DBUILD_TESTING=OFF</code> to the configure command to save disk space.</p>\n<p dir=\"auto\">C++ component binaries are built under <code>build/bin/</code> (<code>storage_main</code>, <code>meta_main</code>, <code>mgmtd_main</code>, <code>admin_cli</code>, <code>hf3fs_fuse_main</code>, <code>hf3fs_fuse_ro_main</code>, <code>gc_worker_main</code>, <code>ec_worker_main</code>, <code>meta_cache_directory_main</code>, <code>monitor_collector_main</code>), and Rust binaries (<code>hf3fs-webui</code>, <code>trash_cli</code>, <code>trash_cleaner</code>) under <code>build/cargo-target/&lt;profile&gt;/</code> (override with <code>-DHF3FS_CARGO_TARGET_DIR=&lt;dir&gt;</code>).</p>\n<p dir=\"auto\"><code>cmake --install build --prefix &lt;dir&gt;</code> installs binaries, bundled <code>libjemalloc.so.2</code>/<code>libfdb_c.so</code>, and default configs into a dedicated prefix such as <code>/opt/hf3fs</code> (default: <code>build/install</code>; avoid <code>/usr</code> or <code>/usr/local</code> so bundled libraries and <code>fusermount3</code> do not shadow system packages).</p>\n<p dir=\"auto\"><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/CMakePresets.json\">CMakePresets.json</a> also defines <code>release</code>, <code>dev</code>, <code>asan</code>, and <code>tsan</code> Ninja presets that build under <code>build/&lt;preset&gt;</code> (for example, <code>cmake --preset release -DHF3FS_DEPENDENCY_BUILD_JOBS=8 &amp;&amp; cmake --build --preset release -j 8</code>). The <code>release</code> preset sets <code>BUILD_TESTING=OFF</code> (skipping tests and <code>fdbserver</code>/<code>fdbcli</code> downloads). The other presets enable tests by default.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">CMake options</h3></div>\n<p dir=\"auto\"><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/cmake/Options.cmake\">cmake/Options.cmake</a> defines all project options (pass as <code>-DNAME=value</code> at configure time). Common options:</p>\n<ul dir=\"auto\">\n<li><code>BUILD_TESTING=OFF</code>: skip tests and test-only dependencies (enabled by default).</li>\n<li><code>HF3FS_BUILD_BENCHMARKS=ON</code> / <code>HF3FS_BUILD_TOOLS=OFF</code>: toggle microbenchmarks (<code>benchmarks/</code>) and development tools (<code>tools/</code>).</li>\n<li><code>HF3FS_DEPENDENCY_BUILD_JOBS=&lt;n&gt;</code>: parallelism for nested dependency builds (defaults to CPU count capped at 48; Arrow also honors <code>HF3FS_ARROW_BUILD_JOBS</code>, Cargo honors <code>CARGO_BUILD_JOBS</code>).</li>\n<li><code>HF3FS_ENABLE_CLANG_TIDY=ON</code> / <code>HF3FS_ENABLE_COVERAGE=ON</code> / <code>HF3FS_ENABLE_FRAME_POINTER=ON</code>: enable clang-tidy, coverage, or frame pointers (<code>perf record --call-graph fp</code>).</li>\n<li><code>HF3FS_ENABLE_LTO=ON</code>: enable IPO/ThinLTO for optimized 3FS targets without sanitizers (default <code>OFF</code>).</li>\n<li><code>HF3FS_ENABLE_ASSERTIONS=AUTO|ON|OFF</code>: control assertions (<code>AUTO</code> enables them for <code>Debug</code> and <code>FastDebug</code> only).</li>\n<li><code>HF3FS_SANITIZER=OFF|ASAN|MSAN|UBSAN|TSAN</code>: select a sanitizer (default <code>OFF</code>).</li>\n<li><code>HF3FS_ALLOCATOR_MODE=DEFAULT|OVERRIDE|OVERRIDE_WITH_SIZE</code>: configure the global C++ allocator (keep <code>DEFAULT</code> for the C++ SDKs).</li>\n<li><code>HF3FS_ROCKSDB_PORTABLE=OFF</code>: let RocksDB use <code>-march=native</code> on x86_64 instead of portable builds.</li>\n<li><code>-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache</code>: enable optional <code>ccache</code> caching.</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">HF3FS_SHUFFLE_METHOD</h3></div>\n<p dir=\"auto\">Binaries built with different implementations of <code>std::shuffle</code> may be <a href=\"https://github.com/deepseek-ai/3FS/issues/368\" data-hovercard-type=\"issue\" data-hovercard-url=\"/deepseek-ai/3FS/issues/368/hovercard\">incompatible</a>. Set <code>HF3FS_SHUFFLE_METHOD</code> to <code>g++10</code> (the default), <code>g++11</code>, or <code>stdshuffle</code>:</p>\n<ul dir=\"auto\">\n<li>For existing clusters, match the shuffle algorithm used at deployment.</li>\n<li>For new clusters, choose <code>g++10</code> or <code>g++11</code> and keep that choice for all future builds.</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Build component runtime images</h3></div>\n<p dir=\"auto\">For preset builds, use <code>build/&lt;preset&gt;</code> (for example, <code>build/release</code>) wherever the commands below use <code>build</code>.</p>\n<p dir=\"auto\">To build all component runtime images from a native build on a host with Docker installed:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"docker/build-components.sh --build-dir build --tag dev\"><pre>docker/build-components.sh --build-dir build --tag dev</pre></div>\n<p dir=\"auto\">Pass component names (see <code>docker/build-components.sh --help</code>) to build a subset, and use <code>--base-image</code>, <code>--registry</code>, and <code>--push</code> to customize the base image and publishing. For example, to build only <code>storage</code> and <code>trash-cli</code>:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"docker/build-components.sh --build-dir build --tag dev storage trash-cli\"><pre>docker/build-components.sh --build-dir build --tag dev storage trash-cli</pre></div>\n<p dir=\"auto\">If you built inside <code>docker/Dockerfile.build-env</code> (which does not include a Docker CLI), collect the runtime files inside the build container first, then build the images on the Docker host (pass the same component names to both commands when building a subset):</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"# Inside the build container\ndocker/collect-runtime.sh --build-dir build --output runtime\n\n# On the Docker host\ndocker/build-components.sh --runtime-dir runtime --tag dev\"><pre><span class=\"pl-c\"><span class=\"pl-c\">#</span> Inside the build container</span>\ndocker/collect-runtime.sh --build-dir build --output runtime\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> On the Docker host</span>\ndocker/build-components.sh --runtime-dir runtime --tag dev</pre></div>\n<p dir=\"auto\">Each directory under <a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/docker/components\">docker/components</a> contains one component's <code>Dockerfile</code>. <a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/docker/collect-runtime.sh\">docker/collect-runtime.sh</a> installs the binaries, bundled libraries, and config templates into a runtime directory and strips debug sections from the installed executables and jemalloc (pass <code>--keep-debug</code> to keep them, or set <code>STRIP</code> to select a different strip executable). <a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/docker/build-components.sh\">docker/build-components.sh</a> streams each component's <code>Dockerfile</code> and runtime files into <code>docker build</code>; with <code>--runtime-dir</code>, the build host requires only Bash, GNU tar, and Docker.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">FoundationDB runtime image</h3></div>\n<p dir=\"auto\">The component images do not include FoundationDB. For containerized deployments, run the official <a href=\"https://hub.docker.com/r/foundationdb/foundationdb\" rel=\"nofollow\"><code>foundationdb/foundationdb</code></a> image matching the version pinned in <a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/cmake/FoundationDB.cmake\">cmake/FoundationDB.cmake</a> (<code>7.1.11</code> on x86_64, <code>7.3.68</code> on ARM64) as a dedicated container sharing the same <code>fdb.cluster</code> file. See <a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/docker/README.md\">docker/README.md</a> for container run flags and the <a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/docker/docker-compose.yml\">docker/docker-compose.yml</a> template.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Development commands</h3></div>\n<p dir=\"auto\">Tests are built by default (<code>BUILD_TESTING=ON</code>). Integration and end-to-end suites may require RDMA, FoundationDB (<code>FDB_UNITTEST_CLUSTER</code>; see <code>tests/scripts/fdb_loopback.sh</code>), FUSE, <code>libjerasure2</code>/<code>libgf-complete1t64</code> (<code>test_erasure_coding</code>), or a local PostgreSQL test database <code>hf3fs_test</code> on <code>127.0.0.1:30432</code> (<code>test_sql</code>, <code>test_migration</code>).</p>\n<p dir=\"auto\">Storage tests (<code>test_storage_store</code> and other <code>test_storage*</code> suites), <code>TestLibUring</code> (<code>test_common</code>), and integration suites that start storage services also require <code>io_uring</code> (<code>sysctl kernel.io_uring_disabled=0</code>). Docker's default seccomp profile blocks <code>io_uring_setup</code>, <code>io_uring_enter</code>, and <code>io_uring_register</code>; when running these tests in a container, use a custom seccomp profile allowing those syscalls, or pass <code>--security-opt seccomp=unconfined</code> to a disposable test container (see <a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/docker/README.md\">docker/README.md</a>).</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"# Build and run a single lightweight unit test (works inside the build container)\ncmake --build build --target test_monitor_collector -j 8\nctest --test-dir build --output-on-failure -R test_monitor_collector\n\n# Run the full test suite (or use `ctest --preset dev` for a preset build)\nctest --test-dir build --output-on-failure\n\n# Run Rust workspace tests (chunk_engine tests auto-raise soft nofile; pass `-- --test-threads=8` if the hard limit is low)\ncargo test --workspace\n\n# Build and test with AddressSanitizer or ThreadSanitizer presets\ncmake --preset asan -DHF3FS_DEPENDENCY_BUILD_JOBS=4 &amp;&amp; cmake --build --preset asan -j 4 &amp;&amp; ctest --preset asan\ncmake --preset tsan -DHF3FS_DEPENDENCY_BUILD_JOBS=4 &amp;&amp; cmake --build --preset tsan -j 4 &amp;&amp; ctest --preset tsan\n\n# Format C++ code / check formatting (requires clang-format-18)\ncmake --build build --target format\ncmake --build build --target check-format\n\n# Run clang-tidy (requires clang-tidy-18)\ncmake --build build --target clang-tidy\n\n# Regenerate default server configs under configs/\ncmake --build build --target dump-config -j 8\"><pre><span class=\"pl-c\"><span class=\"pl-c\">#</span> Build and run a single lightweight unit test (works inside the build container)</span>\ncmake --build build --target test_monitor_collector -j 8\nctest --test-dir build --output-on-failure -R test_monitor_collector\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> Run the full test suite (or use `ctest --preset dev` for a preset build)</span>\nctest --test-dir build --output-on-failure\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> Run Rust workspace tests (chunk_engine tests auto-raise soft nofile; pass `-- --test-threads=8` if the hard limit is low)</span>\ncargo <span class=\"pl-c1\">test</span> --workspace\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> Build and test with AddressSanitizer or ThreadSanitizer presets</span>\ncmake --preset asan -DHF3FS_DEPENDENCY_BUILD_JOBS=4 <span class=\"pl-k\">&amp;&amp;</span> cmake --build --preset asan -j 4 <span class=\"pl-k\">&amp;&amp;</span> ctest --preset asan\ncmake --preset tsan -DHF3FS_DEPENDENCY_BUILD_JOBS=4 <span class=\"pl-k\">&amp;&amp;</span> cmake --build --preset tsan -j 4 <span class=\"pl-k\">&amp;&amp;</span> ctest --preset tsan\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> Format C++ code / check formatting (requires clang-format-18)</span>\ncmake --build build --target format\ncmake --build build --target check-format\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> Run clang-tidy (requires clang-tidy-18)</span>\ncmake --build build --target clang-tidy\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> Regenerate default server configs under configs/</span>\ncmake --build build --target dump-config -j 8</pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Configuration and deployment</h2></div>\n<p dir=\"auto\">Choose a deployment guide or single-host demo:</p>\n<ul dir=\"auto\">\n<li><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/deploy/demo/fs/README.md\">Filesystem demo</a>: mount 3FS with FUSE and try two file layouts.</li>\n<li><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/deploy/demo/kvcache/README.md\">KVCache demo</a>: write and read values with chain replication and erasure coding.</li>\n<li><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/docker/README.md\">Docker and Docker Compose</a>: run component containers and the single-host <a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/docker/docker-compose.yml\">docker/docker-compose.yml</a> demo.</li>\n<li><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/deploy/systemd/README.md\">systemd deployment</a>: bare-metal deployments managed by systemd.</li>\n<li><a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/deploy/grafana/README.md\">Grafana dashboards</a> for monitoring servers and clients with ClickHouse.</li>\n</ul>\n<p dir=\"auto\">The <code>dump-config</code> target regenerates the full defaults in <code>configs/</code>. See <a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/deploy/data_placement/README.md\">Data Placement</a> for multi-host layouts, and initialize ClickHouse metric tables for <code>monitor_collector</code> with <a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/deploy/sql/monitor_tables.sql\">deploy/sql/monitor_tables.sql</a>.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Report issues</h2></div>\n<p dir=\"auto\">Please use the repository issue tracker to report bugs.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">License</h2></div>\n<p dir=\"auto\">3FS is released under the <a href=\"https://github.com/deepseek-ai/3FS/blob/vnext/LICENSE\">MIT License</a>.</p>\n</article></div>",
+  "punchCard": [
+    {
+      "day": 0,
+      "hour": 0,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 1,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 2,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 3,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 4,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 5,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 6,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 7,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 8,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 9,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 10,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 11,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 12,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 13,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 14,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 15,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 16,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 17,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 18,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 19,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 20,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 21,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 22,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 23,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 0,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 1,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 2,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 3,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 4,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 5,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 6,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 7,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 8,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 9,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 10,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 11,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 12,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 13,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 14,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 15,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 16,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 17,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 18,
+      "commits": 1
+    },
+    {
+      "day": 1,
+      "hour": 19,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 20,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 21,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 22,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 23,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 0,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 1,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 2,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 3,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 4,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 5,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 6,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 7,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 8,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 9,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 10,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 11,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 12,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 13,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 14,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 15,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 16,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 17,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 18,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 19,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 20,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 21,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 22,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 23,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 0,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 1,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 2,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 3,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 4,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 5,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 6,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 7,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 8,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 9,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 10,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 11,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 12,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 13,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 14,
+      "commits": 1
+    },
+    {
+      "day": 3,
+      "hour": 15,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 16,
+      "commits": 1
+    },
+    {
+      "day": 3,
+      "hour": 17,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 18,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 19,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 20,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 21,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 22,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 23,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 0,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 1,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 2,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 3,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 4,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 5,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 6,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 7,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 8,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 9,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 10,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 11,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 12,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 13,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 14,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 15,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 16,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 17,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 18,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 19,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 20,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 21,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 22,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 23,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 0,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 1,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 2,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 3,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 4,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 5,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 6,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 7,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 8,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 9,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 10,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 11,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 12,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 13,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 14,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 15,
+      "commits": 1
+    },
+    {
+      "day": 5,
+      "hour": 16,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 17,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 18,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 19,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 20,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 21,
+      "commits": 1
+    },
+    {
+      "day": 5,
+      "hour": 22,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 23,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 0,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 1,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 2,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 3,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 4,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 5,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 6,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 7,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 8,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 9,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 10,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 11,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 12,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 13,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 14,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 15,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 16,
+      "commits": 1
+    },
+    {
+      "day": 6,
+      "hour": 17,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 18,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 19,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 20,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 21,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 22,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 23,
+      "commits": 0
+    }
+  ],
+  "contributorCount": 6,
+  "firstCommitAt": "2026-12-18T07:26:55Z",
+  "commitActivity": [
+    {
+      "week": "2025-12-28",
+      "commits": 0
+    },
+    {
+      "week": "2026-01-04",
+      "commits": 0
+    },
+    {
+      "week": "2026-01-11",
+      "commits": 0
+    },
+    {
+      "week": "2026-01-18",
+      "commits": 0
+    },
+    {
+      "week": "2026-01-25",
+      "commits": 0
+    },
+    {
+      "week": "2026-02-01",
+      "commits": 0
+    },
+    {
+      "week": "2026-02-08",
+      "commits": 0
+    },
+    {
+      "week": "2026-02-15",
+      "commits": 0
+    },
+    {
+      "week": "2026-02-22",
+      "commits": 0
+    },
+    {
+      "week": "2026-03-01",
+      "commits": 0
+    },
+    {
+      "week": "2026-03-08",
+      "commits": 0
+    },
+    {
+      "week": "2026-03-14",
+      "commits": 0
+    },
+    {
+      "week": "2026-03-21",
+      "commits": 0
+    },
+    {
+      "week": "2026-03-28",
+      "commits": 0
+    },
+    {
+      "week": "2026-04-04",
+      "commits": 0
+    },
+    {
+      "week": "2026-04-11",
+      "commits": 0
+    },
+    {
+      "week": "2026-04-18",
+      "commits": 0
+    },
+    {
+      "week": "2026-04-25",
+      "commits": 0
+    },
+    {
+      "week": "2026-05-02",
+      "commits": 0
+    },
+    {
+      "week": "2026-05-09",
+      "commits": 0
+    },
+    {
+      "week": "2026-05-16",
+      "commits": 0
+    },
+    {
+      "week": "2026-05-23",
+      "commits": 0
+    },
+    {
+      "week": "2026-05-30",
+      "commits": 0
+    },
+    {
+      "week": "2026-06-06",
+      "commits": 0
+    },
+    {
+      "week": "2026-06-13",
+      "commits": 0
+    },
+    {
+      "week": "2026-06-20",
+      "commits": 0
+    },
+    {
+      "week": "2026-06-27",
+      "commits": 0
+    },
+    {
+      "week": "2026-07-04",
+      "commits": 0
+    },
+    {
+      "week": "2026-07-11",
+      "commits": 0
+    },
+    {
+      "week": "2026-07-18",
+      "commits": 0
+    },
+    {
+      "week": "2026-07-25",
+      "commits": 0
+    },
+    {
+      "week": "2026-08-01",
+      "commits": 0
+    },
+    {
+      "week": "2026-08-08",
+      "commits": 0
+    },
+    {
+      "week": "2026-08-15",
+      "commits": 0
+    },
+    {
+      "week": "2026-08-22",
+      "commits": 0
+    },
+    {
+      "week": "2026-08-29",
+      "commits": 0
+    },
+    {
+      "week": "2026-09-05",
+      "commits": 0
+    },
+    {
+      "week": "2026-09-12",
+      "commits": 0
+    },
+    {
+      "week": "2026-09-19",
+      "commits": 0
+    },
+    {
+      "week": "2026-09-26",
+      "commits": 0
+    },
+    {
+      "week": "2026-10-03",
+      "commits": 0
+    },
+    {
+      "week": "2026-10-10",
+      "commits": 0
+    },
+    {
+      "week": "2026-10-17",
+      "commits": 0
+    },
+    {
+      "week": "2026-10-24",
+      "commits": 0
+    },
+    {
+      "week": "2026-10-31",
+      "commits": 0
+    },
+    {
+      "week": "2026-11-08",
+      "commits": 0
+    },
+    {
+      "week": "2026-11-15",
+      "commits": 0
+    },
+    {
+      "week": "2026-11-22",
+      "commits": 0
+    },
+    {
+      "week": "2026-11-29",
+      "commits": 0
+    },
+    {
+      "week": "2026-12-06",
+      "commits": 0
+    },
+    {
+      "week": "2026-12-13",
+      "commits": 3
+    },
+    {
+      "week": "2026-12-20",
+      "commits": 3
+    }
+  ],
+  "contributionDays": [
+    {
+      "date": "2025-12-28",
+      "count": 0
+    },
+    {
+      "date": "2025-12-29",
+      "count": 0
+    },
+    {
+      "date": "2025-12-30",
+      "count": 0
+    },
+    {
+      "date": "2025-12-31",
+      "count": 0
+    },
+    {
+      "date": "2026-01-01",
+      "count": 0
+    },
+    {
+      "date": "2026-01-02",
+      "count": 0
+    },
+    {
+      "date": "2026-01-03",
+      "count": 0
+    },
+    {
+      "date": "2026-01-04",
+      "count": 0
+    },
+    {
+      "date": "2026-01-05",
+      "count": 0
+    },
+    {
+      "date": "2026-01-06",
+      "count": 0
+    },
+    {
+      "date": "2026-01-07",
+      "count": 0
+    },
+    {
+      "date": "2026-01-08",
+      "count": 0
+    },
+    {
+      "date": "2026-01-09",
+      "count": 0
+    },
+    {
+      "date": "2026-01-10",
+      "count": 0
+    },
+    {
+      "date": "2026-01-11",
+      "count": 0
+    },
+    {
+      "date": "2026-01-12",
+      "count": 0
+    },
+    {
+      "date": "2026-01-13",
+      "count": 0
+    },
+    {
+      "date": "2026-01-14",
+      "count": 0
+    },
+    {
+      "date": "2026-01-15",
+      "count": 0
+    },
+    {
+      "date": "2026-01-16",
+      "count": 0
+    },
+    {
+      "date": "2026-01-17",
+      "count": 0
+    },
+    {
+      "date": "2026-01-18",
+      "count": 0
+    },
+    {
+      "date": "2026-01-19",
+      "count": 0
+    },
+    {
+      "date": "2026-01-20",
+      "count": 0
+    },
+    {
+      "date": "2026-01-21",
+      "count": 0
+    },
+    {
+      "date": "2026-01-22",
+      "count": 0
+    },
+    {
+      "date": "2026-01-23",
+      "count": 0
+    },
+    {
+      "date": "2026-01-24",
+      "count": 0
+    },
+    {
+      "date": "2026-01-25",
+      "count": 0
+    },
+    {
+      "date": "2026-01-26",
+      "count": 0
+    },
+    {
+      "date": "2026-01-27",
+      "count": 0
+    },
+    {
+      "date": "2026-01-28",
+      "count": 0
+    },
+    {
+      "date": "2026-01-29",
+      "count": 0
+    },
+    {
+      "date": "2026-01-30",
+      "count": 0
+    },
+    {
+      "date": "2026-01-31",
+      "count": 0
+    },
+    {
+      "date": "2026-02-01",
+      "count": 0
+    },
+    {
+      "date": "2026-02-02",
+      "count": 0
+    },
+    {
+      "date": "2026-02-03",
+      "count": 0
+    },
+    {
+      "date": "2026-02-04",
+      "count": 0
+    },
+    {
+      "date": "2026-02-05",
+      "count": 0
+    },
+    {
+      "date": "2026-02-06",
+      "count": 0
+    },
+    {
+      "date": "2026-02-07",
+      "count": 0
+    },
+    {
+      "date": "2026-02-08",
+      "count": 0
+    },
+    {
+      "date": "2026-02-09",
+      "count": 0
+    },
+    {
+      "date": "2026-02-10",
+      "count": 0
+    },
+    {
+      "date": "2026-02-11",
+      "count": 0
+    },
+    {
+      "date": "2026-02-12",
+      "count": 0
+    },
+    {
+      "date": "2026-02-13",
+      "count": 0
+    },
+    {
+      "date": "2026-02-14",
+      "count": 0
+    },
+    {
+      "date": "2026-02-15",
+      "count": 0
+    },
+    {
+      "date": "2026-02-16",
+      "count": 0
+    },
+    {
+      "date": "2026-02-17",
+      "count": 0
+    },
+    {
+      "date": "2026-02-18",
+      "count": 0
+    },
+    {
+      "date": "2026-02-19",
+      "count": 0
+    },
+    {
+      "date": "2026-02-20",
+      "count": 0
+    },
+    {
+      "date": "2026-02-21",
+      "count": 0
+    },
+    {
+      "date": "2026-02-22",
+      "count": 0
+    },
+    {
+      "date": "2026-02-23",
+      "count": 0
+    },
+    {
+      "date": "2026-02-24",
+      "count": 0
+    },
+    {
+      "date": "2026-02-25",
+      "count": 0
+    },
+    {
+      "date": "2026-02-26",
+      "count": 0
+    },
+    {
+      "date": "2026-02-27",
+      "count": 0
+    },
+    {
+      "date": "2026-02-28",
+      "count": 0
+    },
+    {
+      "date": "2026-03-01",
+      "count": 0
+    },
+    {
+      "date": "2026-03-02",
+      "count": 0
+    },
+    {
+      "date": "2026-03-03",
+      "count": 0
+    },
+    {
+      "date": "2026-03-04",
+      "count": 0
+    },
+    {
+      "date": "2026-03-05",
+      "count": 0
+    },
+    {
+      "date": "2026-03-06",
+      "count": 0
+    },
+    {
+      "date": "2026-03-07",
+      "count": 0
+    },
+    {
+      "date": "2026-03-08",
+      "count": 0
+    },
+    {
+      "date": "2026-03-09",
+      "count": 0
+    },
+    {
+      "date": "2026-03-10",
+      "count": 0
+    },
+    {
+      "date": "2026-03-11",
+      "count": 0
+    },
+    {
+      "date": "2026-03-12",
+      "count": 0
+    },
+    {
+      "date": "2026-03-13",
+      "count": 0
+    },
+    {
+      "date": "2026-03-14",
+      "count": 0
+    },
+    {
+      "date": "2026-03-14",
+      "count": 0
+    },
+    {
+      "date": "2026-03-15",
+      "count": 0
+    },
+    {
+      "date": "2026-03-16",
+      "count": 0
+    },
+    {
+      "date": "2026-03-17",
+      "count": 0
+    },
+    {
+      "date": "2026-03-18",
+      "count": 0
+    },
+    {
+      "date": "2026-03-19",
+      "count": 0
+    },
+    {
+      "date": "2026-03-20",
+      "count": 0
+    },
+    {
+      "date": "2026-03-21",
+      "count": 0
+    },
+    {
+      "date": "2026-03-22",
+      "count": 0
+    },
+    {
+      "date": "2026-03-23",
+      "count": 0
+    },
+    {
+      "date": "2026-03-24",
+      "count": 0
+    },
+    {
+      "date": "2026-03-25",
+      "count": 0
+    },
+    {
+      "date": "2026-03-26",
+      "count": 0
+    },
+    {
+      "date": "2026-03-27",
+      "count": 0
+    },
+    {
+      "date": "2026-03-28",
+      "count": 0
+    },
+    {
+      "date": "2026-03-29",
+      "count": 0
+    },
+    {
+      "date": "2026-03-30",
+      "count": 0
+    },
+    {
+      "date": "2026-03-31",
+      "count": 0
+    },
+    {
+      "date": "2026-04-01",
+      "count": 0
+    },
+    {
+      "date": "2026-04-02",
+      "count": 0
+    },
+    {
+      "date": "2026-04-03",
+      "count": 0
+    },
+    {
+      "date": "2026-04-04",
+      "count": 0
+    },
+    {
+      "date": "2026-04-05",
+      "count": 0
+    },
+    {
+      "date": "2026-04-06",
+      "count": 0
+    },
+    {
+      "date": "2026-04-07",
+      "count": 0
+    },
+    {
+      "date": "2026-04-08",
+      "count": 0
+    },
+    {
+      "date": "2026-04-09",
+      "count": 0
+    },
+    {
+      "date": "2026-04-10",
+      "count": 0
+    },
+    {
+      "date": "2026-04-11",
+      "count": 0
+    },
+    {
+      "date": "2026-04-12",
+      "count": 0
+    },
+    {
+      "date": "2026-04-13",
+      "count": 0
+    },
+    {
+      "date": "2026-04-14",
+      "count": 0
+    },
+    {
+      "date": "2026-04-15",
+      "count": 0
+    },
+    {
+      "date": "2026-04-16",
+      "count": 0
+    },
+    {
+      "date": "2026-04-17",
+      "count": 0
+    },
+    {
+      "date": "2026-04-18",
+      "count": 0
+    },
+    {
+      "date": "2026-04-19",
+      "count": 0
+    },
+    {
+      "date": "2026-04-20",
+      "count": 0
+    },
+    {
+      "date": "2026-04-21",
+      "count": 0
+    },
+    {
+      "date": "2026-04-22",
+      "count": 0
+    },
+    {
+      "date": "2026-04-23",
+      "count": 0
+    },
+    {
+      "date": "2026-04-24",
+      "count": 0
+    },
+    {
+      "date": "2026-04-25",
+      "count": 0
+    },
+    {
+      "date": "2026-04-26",
+      "count": 0
+    },
+    {
+      "date": "2026-04-27",
+      "count": 0
+    },
+    {
+      "date": "2026-04-28",
+      "count": 0
+    },
+    {
+      "date": "2026-04-29",
+      "count": 0
+    },
+    {
+      "date": "2026-04-30",
+      "count": 0
+    },
+    {
+      "date": "2026-05-01",
+      "count": 0
+    },
+    {
+      "date": "2026-05-02",
+      "count": 0
+    },
+    {
+      "date": "2026-05-03",
+      "count": 0
+    },
+    {
+      "date": "2026-05-04",
+      "count": 0
+    },
+    {
+      "date": "2026-05-05",
+      "count": 0
+    },
+    {
+      "date": "2026-05-06",
+      "count": 0
+    },
+    {
+      "date": "2026-05-07",
+      "count": 0
+    },
+    {
+      "date": "2026-05-08",
+      "count": 0
+    },
+    {
+      "date": "2026-05-09",
+      "count": 0
+    },
+    {
+      "date": "2026-05-10",
+      "count": 0
+    },
+    {
+      "date": "2026-05-11",
+      "count": 0
+    },
+    {
+      "date": "2026-05-12",
+      "count": 0
+    },
+    {
+      "date": "2026-05-13",
+      "count": 0
+    },
+    {
+      "date": "2026-05-14",
+      "count": 0
+    },
+    {
+      "date": "2026-05-15",
+      "count": 0
+    },
+    {
+      "date": "2026-05-16",
+      "count": 0
+    },
+    {
+      "date": "2026-05-17",
+      "count": 0
+    },
+    {
+      "date": "2026-05-18",
+      "count": 0
+    },
+    {
+      "date": "2026-05-19",
+      "count": 0
+    },
+    {
+      "date": "2026-05-20",
+      "count": 0
+    },
+    {
+      "date": "2026-05-21",
+      "count": 0
+    },
+    {
+      "date": "2026-05-22",
+      "count": 0
+    },
+    {
+      "date": "2026-05-23",
+      "count": 0
+    },
+    {
+      "date": "2026-05-24",
+      "count": 0
+    },
+    {
+      "date": "2026-05-25",
+      "count": 0
+    },
+    {
+      "date": "2026-05-26",
+      "count": 0
+    },
+    {
+      "date": "2026-05-27",
+      "count": 0
+    },
+    {
+      "date": "2026-05-28",
+      "count": 0
+    },
+    {
+      "date": "2026-05-29",
+      "count": 0
+    },
+    {
+      "date": "2026-05-30",
+      "count": 0
+    },
+    {
+      "date": "2026-05-31",
+      "count": 0
+    },
+    {
+      "date": "2026-06-01",
+      "count": 0
+    },
+    {
+      "date": "2026-06-02",
+      "count": 0
+    },
+    {
+      "date": "2026-06-03",
+      "count": 0
+    },
+    {
+      "date": "2026-06-04",
+      "count": 0
+    },
+    {
+      "date": "2026-06-05",
+      "count": 0
+    },
+    {
+      "date": "2026-06-06",
+      "count": 0
+    },
+    {
+      "date": "2026-06-07",
+      "count": 0
+    },
+    {
+      "date": "2026-06-08",
+      "count": 0
+    },
+    {
+      "date": "2026-06-09",
+      "count": 0
+    },
+    {
+      "date": "2026-06-10",
+      "count": 0
+    },
+    {
+      "date": "2026-06-11",
+      "count": 0
+    },
+    {
+      "date": "2026-06-12",
+      "count": 0
+    },
+    {
+      "date": "2026-06-13",
+      "count": 0
+    },
+    {
+      "date": "2026-06-14",
+      "count": 0
+    },
+    {
+      "date": "2026-06-15",
+      "count": 0
+    },
+    {
+      "date": "2026-06-16",
+      "count": 0
+    },
+    {
+      "date": "2026-06-17",
+      "count": 0
+    },
+    {
+      "date": "2026-06-18",
+      "count": 0
+    },
+    {
+      "date": "2026-06-19",
+      "count": 0
+    },
+    {
+      "date": "2026-06-20",
+      "count": 0
+    },
+    {
+      "date": "2026-06-21",
+      "count": 0
+    },
+    {
+      "date": "2026-06-22",
+      "count": 0
+    },
+    {
+      "date": "2026-06-23",
+      "count": 0
+    },
+    {
+      "date": "2026-06-24",
+      "count": 0
+    },
+    {
+      "date": "2026-06-25",
+      "count": 0
+    },
+    {
+      "date": "2026-06-26",
+      "count": 0
+    },
+    {
+      "date": "2026-06-27",
+      "count": 0
+    },
+    {
+      "date": "2026-06-28",
+      "count": 0
+    },
+    {
+      "date": "2026-06-29",
+      "count": 0
+    },
+    {
+      "date": "2026-06-30",
+      "count": 0
+    },
+    {
+      "date": "2026-07-01",
+      "count": 0
+    },
+    {
+      "date": "2026-07-02",
+      "count": 0
+    },
+    {
+      "date": "2026-07-03",
+      "count": 0
+    },
+    {
+      "date": "2026-07-04",
+      "count": 0
+    },
+    {
+      "date": "2026-07-05",
+      "count": 0
+    },
+    {
+      "date": "2026-07-06",
+      "count": 0
+    },
+    {
+      "date": "2026-07-07",
+      "count": 0
+    },
+    {
+      "date": "2026-07-08",
+      "count": 0
+    },
+    {
+      "date": "2026-07-09",
+      "count": 0
+    },
+    {
+      "date": "2026-07-10",
+      "count": 0
+    },
+    {
+      "date": "2026-07-11",
+      "count": 0
+    },
+    {
+      "date": "2026-07-12",
+      "count": 0
+    },
+    {
+      "date": "2026-07-13",
+      "count": 0
+    },
+    {
+      "date": "2026-07-14",
+      "count": 0
+    },
+    {
+      "date": "2026-07-15",
+      "count": 0
+    },
+    {
+      "date": "2026-07-16",
+      "count": 0
+    },
+    {
+      "date": "2026-07-17",
+      "count": 0
+    },
+    {
+      "date": "2026-07-18",
+      "count": 0
+    },
+    {
+      "date": "2026-07-19",
+      "count": 0
+    },
+    {
+      "date": "2026-07-20",
+      "count": 0
+    },
+    {
+      "date": "2026-07-21",
+      "count": 0
+    },
+    {
+      "date": "2026-07-22",
+      "count": 0
+    },
+    {
+      "date": "2026-07-23",
+      "count": 0
+    },
+    {
+      "date": "2026-07-24",
+      "count": 0
+    },
+    {
+      "date": "2026-07-25",
+      "count": 0
+    },
+    {
+      "date": "2026-07-26",
+      "count": 0
+    },
+    {
+      "date": "2026-07-27",
+      "count": 0
+    },
+    {
+      "date": "2026-07-28",
+      "count": 0
+    },
+    {
+      "date": "2026-07-29",
+      "count": 0
+    },
+    {
+      "date": "2026-07-30",
+      "count": 0
+    },
+    {
+      "date": "2026-07-31",
+      "count": 0
+    },
+    {
+      "date": "2026-08-01",
+      "count": 0
+    },
+    {
+      "date": "2026-08-02",
+      "count": 0
+    },
+    {
+      "date": "2026-08-03",
+      "count": 0
+    },
+    {
+      "date": "2026-08-04",
+      "count": 0
+    },
+    {
+      "date": "2026-08-05",
+      "count": 0
+    },
+    {
+      "date": "2026-08-06",
+      "count": 0
+    },
+    {
+      "date": "2026-08-07",
+      "count": 0
+    },
+    {
+      "date": "2026-08-08",
+      "count": 0
+    },
+    {
+      "date": "2026-08-09",
+      "count": 0
+    },
+    {
+      "date": "2026-08-10",
+      "count": 0
+    },
+    {
+      "date": "2026-08-11",
+      "count": 0
+    },
+    {
+      "date": "2026-08-12",
+      "count": 0
+    },
+    {
+      "date": "2026-08-13",
+      "count": 0
+    },
+    {
+      "date": "2026-08-14",
+      "count": 0
+    },
+    {
+      "date": "2026-08-15",
+      "count": 0
+    },
+    {
+      "date": "2026-08-16",
+      "count": 0
+    },
+    {
+      "date": "2026-08-17",
+      "count": 0
+    },
+    {
+      "date": "2026-08-18",
+      "count": 0
+    },
+    {
+      "date": "2026-08-19",
+      "count": 0
+    },
+    {
+      "date": "2026-08-20",
+      "count": 0
+    },
+    {
+      "date": "2026-08-21",
+      "count": 0
+    },
+    {
+      "date": "2026-08-22",
+      "count": 0
+    },
+    {
+      "date": "2026-08-23",
+      "count": 0
+    },
+    {
+      "date": "2026-08-24",
+      "count": 0
+    },
+    {
+      "date": "2026-08-25",
+      "count": 0
+    },
+    {
+      "date": "2026-08-26",
+      "count": 0
+    },
+    {
+      "date": "2026-08-27",
+      "count": 0
+    },
+    {
+      "date": "2026-08-28",
+      "count": 0
+    },
+    {
+      "date": "2026-08-29",
+      "count": 0
+    },
+    {
+      "date": "2026-08-30",
+      "count": 0
+    },
+    {
+      "date": "2026-08-31",
+      "count": 0
+    },
+    {
+      "date": "2026-09-01",
+      "count": 0
+    },
+    {
+      "date": "2026-09-02",
+      "count": 0
+    },
+    {
+      "date": "2026-09-03",
+      "count": 0
+    },
+    {
+      "date": "2026-09-04",
+      "count": 0
+    },
+    {
+      "date": "2026-09-05",
+      "count": 0
+    },
+    {
+      "date": "2026-09-06",
+      "count": 0
+    },
+    {
+      "date": "2026-09-07",
+      "count": 0
+    },
+    {
+      "date": "2026-09-08",
+      "count": 0
+    },
+    {
+      "date": "2026-09-09",
+      "count": 0
+    },
+    {
+      "date": "2026-09-10",
+      "count": 0
+    },
+    {
+      "date": "2026-09-11",
+      "count": 0
+    },
+    {
+      "date": "2026-09-12",
+      "count": 0
+    },
+    {
+      "date": "2026-09-13",
+      "count": 0
+    },
+    {
+      "date": "2026-09-14",
+      "count": 0
+    },
+    {
+      "date": "2026-09-15",
+      "count": 0
+    },
+    {
+      "date": "2026-09-16",
+      "count": 0
+    },
+    {
+      "date": "2026-09-17",
+      "count": 0
+    },
+    {
+      "date": "2026-09-18",
+      "count": 0
+    },
+    {
+      "date": "2026-09-19",
+      "count": 0
+    },
+    {
+      "date": "2026-09-20",
+      "count": 0
+    },
+    {
+      "date": "2026-09-21",
+      "count": 0
+    },
+    {
+      "date": "2026-09-22",
+      "count": 0
+    },
+    {
+      "date": "2026-09-23",
+      "count": 0
+    },
+    {
+      "date": "2026-09-24",
+      "count": 0
+    },
+    {
+      "date": "2026-09-25",
+      "count": 0
+    },
+    {
+      "date": "2026-09-26",
+      "count": 0
+    },
+    {
+      "date": "2026-09-27",
+      "count": 0
+    },
+    {
+      "date": "2026-09-28",
+      "count": 0
+    },
+    {
+      "date": "2026-09-29",
+      "count": 0
+    },
+    {
+      "date": "2026-09-30",
+      "count": 0
+    },
+    {
+      "date": "2026-10-01",
+      "count": 0
+    },
+    {
+      "date": "2026-10-02",
+      "count": 0
+    },
+    {
+      "date": "2026-10-03",
+      "count": 0
+    },
+    {
+      "date": "2026-10-04",
+      "count": 0
+    },
+    {
+      "date": "2026-10-05",
+      "count": 0
+    },
+    {
+      "date": "2026-10-06",
+      "count": 0
+    },
+    {
+      "date": "2026-10-07",
+      "count": 0
+    },
+    {
+      "date": "2026-10-08",
+      "count": 0
+    },
+    {
+      "date": "2026-10-09",
+      "count": 0
+    },
+    {
+      "date": "2026-10-10",
+      "count": 0
+    },
+    {
+      "date": "2026-10-11",
+      "count": 0
+    },
+    {
+      "date": "2026-10-12",
+      "count": 0
+    },
+    {
+      "date": "2026-10-13",
+      "count": 0
+    },
+    {
+      "date": "2026-10-14",
+      "count": 0
+    },
+    {
+      "date": "2026-10-15",
+      "count": 0
+    },
+    {
+      "date": "2026-10-16",
+      "count": 0
+    },
+    {
+      "date": "2026-10-17",
+      "count": 0
+    },
+    {
+      "date": "2026-10-18",
+      "count": 0
+    },
+    {
+      "date": "2026-10-19",
+      "count": 0
+    },
+    {
+      "date": "2026-10-20",
+      "count": 0
+    },
+    {
+      "date": "2026-10-21",
+      "count": 0
+    },
+    {
+      "date": "2026-10-22",
+      "count": 0
+    },
+    {
+      "date": "2026-10-23",
+      "count": 0
+    },
+    {
+      "date": "2026-10-24",
+      "count": 0
+    },
+    {
+      "date": "2026-10-25",
+      "count": 0
+    },
+    {
+      "date": "2026-10-26",
+      "count": 0
+    },
+    {
+      "date": "2026-10-27",
+      "count": 0
+    },
+    {
+      "date": "2026-10-28",
+      "count": 0
+    },
+    {
+      "date": "2026-10-29",
+      "count": 0
+    },
+    {
+      "date": "2026-10-30",
+      "count": 0
+    },
+    {
+      "date": "2026-10-31",
+      "count": 0
+    },
+    {
+      "date": "2026-11-01",
+      "count": 0
+    },
+    {
+      "date": "2026-11-02",
+      "count": 0
+    },
+    {
+      "date": "2026-11-03",
+      "count": 0
+    },
+    {
+      "date": "2026-11-04",
+      "count": 0
+    },
+    {
+      "date": "2026-11-05",
+      "count": 0
+    },
+    {
+      "date": "2026-11-06",
+      "count": 0
+    },
+    {
+      "date": "2026-11-08",
+      "count": 0
+    },
+    {
+      "date": "2026-11-09",
+      "count": 0
+    },
+    {
+      "date": "2026-11-10",
+      "count": 0
+    },
+    {
+      "date": "2026-11-11",
+      "count": 0
+    },
+    {
+      "date": "2026-11-12",
+      "count": 0
+    },
+    {
+      "date": "2026-11-13",
+      "count": 0
+    },
+    {
+      "date": "2026-11-14",
+      "count": 0
+    },
+    {
+      "date": "2026-11-15",
+      "count": 0
+    },
+    {
+      "date": "2026-11-16",
+      "count": 0
+    },
+    {
+      "date": "2026-11-17",
+      "count": 0
+    },
+    {
+      "date": "2026-11-18",
+      "count": 0
+    },
+    {
+      "date": "2026-11-19",
+      "count": 0
+    },
+    {
+      "date": "2026-11-20",
+      "count": 0
+    },
+    {
+      "date": "2026-11-21",
+      "count": 0
+    },
+    {
+      "date": "2026-11-22",
+      "count": 0
+    },
+    {
+      "date": "2026-11-23",
+      "count": 0
+    },
+    {
+      "date": "2026-11-24",
+      "count": 0
+    },
+    {
+      "date": "2026-11-25",
+      "count": 0
+    },
+    {
+      "date": "2026-11-26",
+      "count": 0
+    },
+    {
+      "date": "2026-11-27",
+      "count": 0
+    },
+    {
+      "date": "2026-11-28",
+      "count": 0
+    },
+    {
+      "date": "2026-11-29",
+      "count": 0
+    },
+    {
+      "date": "2026-11-30",
+      "count": 0
+    },
+    {
+      "date": "2026-12-01",
+      "count": 0
+    },
+    {
+      "date": "2026-12-02",
+      "count": 0
+    },
+    {
+      "date": "2026-12-03",
+      "count": 0
+    },
+    {
+      "date": "2026-12-04",
+      "count": 0
+    },
+    {
+      "date": "2026-12-05",
+      "count": 0
+    },
+    {
+      "date": "2026-12-06",
+      "count": 0
+    },
+    {
+      "date": "2026-12-07",
+      "count": 0
+    },
+    {
+      "date": "2026-12-08",
+      "count": 0
+    },
+    {
+      "date": "2026-12-09",
+      "count": 0
+    },
+    {
+      "date": "2026-12-10",
+      "count": 0
+    },
+    {
+      "date": "2026-12-11",
+      "count": 0
+    },
+    {
+      "date": "2026-12-12",
+      "count": 0
+    },
+    {
+      "date": "2026-12-13",
+      "count": 0
+    },
+    {
+      "date": "2026-12-14",
+      "count": 0
+    },
+    {
+      "date": "2026-12-15",
+      "count": 0
+    },
+    {
+      "date": "2026-12-16",
+      "count": 0
+    },
+    {
+      "date": "2026-12-17",
+      "count": 0
+    },
+    {
+      "date": "2026-12-18",
+      "count": 2
+    },
+    {
+      "date": "2026-12-19",
+      "count": 1
+    },
+    {
+      "date": "2026-12-20",
+      "count": 0
+    },
+    {
+      "date": "2026-12-21",
+      "count": 1
+    },
+    {
+      "date": "2026-12-22",
+      "count": 0
+    },
+    {
+      "date": "2026-12-23",
+      "count": 2
+    },
+    {
+      "date": "2026-12-24",
+      "count": 0
+    },
+    {
+      "date": "2026-12-25",
+      "count": 0
+    },
+    {
+      "date": "2026-12-26",
+      "count": 0
+    }
+  ],
+  "participation": {
+    "all": 6,
+    "owner": 0,
+    "community": 6
+  },
+  "recentIssues": [
+    {
+      "number": 532,
+      "title": "[Bug][storage/service] Forwarding timeout leaves a pending version unresolved: replicas diverge while SERVING, later writes fail with ChecksumMismatch",
+      "url": "https://github.com/deepseek-ai/3FS/issues/532",
+      "createdAt": "2026-12-23T01:48:57Z",
+      "comments": 0,
+      "labels": [],
+      "author": "Gality369"
+    },
+    {
+      "number": 531,
+      "title": "Could MetaChunk-style metadata be used for regular files and replace the FDB-backed metadata service?",
+      "url": "https://github.com/deepseek-ai/3FS/issues/531",
+      "createdAt": "2026-12-23T01:45:39Z",
+      "comments": 0,
+      "labels": [],
+      "author": "sychen-ex"
+    }
+  ],
+  "recentCommits": [
+    {
+      "sha": "721c286",
+      "message": "fix(folly): stop calling nallocx without jemalloc on aarch64 (#538)",
+      "url": "https://github.com/deepseek-ai/3FS/commit/721c286b1c0ae99b7d2540bf40e2f954514ea707",
+      "date": "2026-12-23T07:09:16Z",
+      "author": "pty3595",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/112823272?v=4"
+    },
+    {
+      "sha": "758fbc4",
+      "message": "fix(storage): recheck committed checksum mismatches before completing resync (#537)",
+      "url": "https://github.com/deepseek-ai/3FS/commit/758fbc42a3d6b78550af5bb85ad51e9e8cbf70e3",
+      "date": "2026-12-23T06:03:32Z",
+      "author": "SF-Zhou",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/7477599?v=4"
+    },
+    {
+      "sha": "a17ef08",
+      "message": "docs(build): update minimum Rust version to 1.95 (#510)",
+      "url": "https://github.com/deepseek-ai/3FS/commit/a17ef08a098acd5427c9179dbed7c3d82335e3f7",
+      "date": "2026-12-21T10:01:44Z",
+      "author": "nautaa",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/25190284?v=4"
+    },
+    {
+      "sha": "1ef19c8",
+      "message": "fix(storage): copy postResult.error() for each batchRead job (#490)",
+      "url": "https://github.com/deepseek-ai/3FS/commit/1ef19c8e60e3f6f5efdaa95c640c5ca7969bfc03",
+      "date": "2026-12-19T13:58:52Z",
+      "author": "yigitkucuk",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/91060732?v=4"
+    },
+    {
+      "sha": "690c46a",
+      "message": "docs(webui): link RapiDoc to rapidocui.com, its current site",
+      "url": "https://github.com/deepseek-ai/3FS/commit/690c46a99e692b3ed167db959214253db160feb0",
+      "date": "2026-12-18T15:43:30Z",
+      "author": "mrin9",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/5056899?v=4"
+    },
+    {
+      "sha": "aa790ac",
+      "message": "Initial commit",
+      "url": "https://github.com/deepseek-ai/3FS/commit/aa790ac36e2bb74ef06f2fba50da1ceaff3062f2",
+      "date": "2026-12-18T07:26:55Z",
+      "author": "dev",
+      "avatarUrl": null
+    }
+  ],
+  "recentPulls": [
+    {
+      "number": 542,
+      "title": "fix(api): return -1 from hf3fs_extract_mount_point() for bad paths",
+      "url": "https://github.com/deepseek-ai/3FS/pull/542",
+      "state": "open",
+      "updatedAt": "2026-12-23T18:50:49Z",
+      "author": "Stephen-Pu",
+      "draft": false
+    },
+    {
+      "number": 540,
+      "title": "fix(cli): preserve negative error codes in force-sync output",
+      "url": "https://github.com/deepseek-ai/3FS/pull/540",
+      "state": "open",
+      "updatedAt": "2026-12-23T12:43:29Z",
+      "author": "yyywah",
+      "draft": false
+    },
+    {
+      "number": 541,
+      "title": "fix(data_placement): keep default solver threads positive",
+      "url": "https://github.com/deepseek-ai/3FS/pull/541",
+      "state": "open",
+      "updatedAt": "2026-12-23T12:10:08Z",
+      "author": "rajpreetcodes",
+      "draft": false
+    },
+    {
+      "number": 83,
+      "title": "fuse: don't limit max_threads to num of CPU cores",
+      "url": "https://github.com/deepseek-ai/3FS/pull/83",
+      "state": "open",
+      "updatedAt": "2026-12-23T10:40:13Z",
+      "author": "huww98",
+      "draft": false
+    },
+    {
+      "number": 539,
+      "title": "fix(data_placement): propagate the last failure when relaxation runs out",
+      "url": "https://github.com/deepseek-ai/3FS/pull/539",
+      "state": "open",
+      "updatedAt": "2026-12-23T07:57:04Z",
+      "author": "VelVet8418",
+      "draft": false
+    },
+    {
+      "number": 538,
+      "title": "fix(folly): stop calling nallocx without jemalloc on aarch64",
+      "url": "https://github.com/deepseek-ai/3FS/pull/538",
+      "state": "merged",
+      "updatedAt": "2026-12-23T07:09:17Z",
+      "author": "pty3595",
+      "draft": false
+    },
+    {
+      "number": 448,
+      "title": "fix(tests): add missing <fstream> include in TestShuffle.cc",
+      "url": "https://github.com/deepseek-ai/3FS/pull/448",
+      "state": "open",
+      "updatedAt": "2026-12-23T06:05:16Z",
+      "author": "MengXi47",
+      "draft": false
+    },
+    {
+      "number": 537,
+      "title": "fix(storage): recheck committed checksum mismatches before completing resync",
+      "url": "https://github.com/deepseek-ai/3FS/pull/537",
+      "state": "merged",
+      "updatedAt": "2026-12-23T06:03:42Z",
+      "author": "SF-Zhou",
+      "draft": false
+    }
+  ],
+  "fileTree": [
+    {
+      "name": ".cargo",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/deepseek-ai/3FS/tree/vnext/.cargo"
+    },
+    {
+      "name": "benchmarks",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/deepseek-ai/3FS/tree/vnext/benchmarks"
+    },
+    {
+      "name": "cmake",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/deepseek-ai/3FS/tree/vnext/cmake"
+    },
+    {
+      "name": "configs",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/deepseek-ai/3FS/tree/vnext/configs"
+    },
+    {
+      "name": "deploy",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/deepseek-ai/3FS/tree/vnext/deploy"
+    },
+    {
+      "name": "docker",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/deepseek-ai/3FS/tree/vnext/docker"
+    },
+    {
+      "name": "docs",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/deepseek-ai/3FS/tree/vnext/docs"
+    },
+    {
+      "name": "hf3fs_fuse",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/deepseek-ai/3FS/tree/vnext/hf3fs_fuse"
+    },
+    {
+      "name": "hf3fs_utils",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/deepseek-ai/3FS/tree/vnext/hf3fs_utils"
+    },
+    {
+      "name": "licenses",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/deepseek-ai/3FS/tree/vnext/licenses"
+    },
+    {
+      "name": "patches",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/deepseek-ai/3FS/tree/vnext/patches"
+    },
+    {
+      "name": "src",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/deepseek-ai/3FS/tree/vnext/src"
+    },
+    {
+      "name": "tests",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/deepseek-ai/3FS/tree/vnext/tests"
+    },
+    {
+      "name": "third_party",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/deepseek-ai/3FS/tree/vnext/third_party"
+    },
+    {
+      "name": "tools",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/deepseek-ai/3FS/tree/vnext/tools"
+    },
+    {
+      "name": ".clang-format",
+      "type": "file",
+      "size": 761,
+      "url": "https://github.com/deepseek-ai/3FS/blob/vnext/.clang-format"
+    },
+    {
+      "name": ".clang-tidy",
+      "type": "file",
+      "size": 3630,
+      "url": "https://github.com/deepseek-ai/3FS/blob/vnext/.clang-tidy"
+    },
+    {
+      "name": ".clangd",
+      "type": "file",
+      "size": 40,
+      "url": "https://github.com/deepseek-ai/3FS/blob/vnext/.clangd"
+    },
+    {
+      "name": ".dockerignore",
+      "type": "file",
+      "size": 130,
+      "url": "https://github.com/deepseek-ai/3FS/blob/vnext/.dockerignore"
+    },
+    {
+      "name": ".gitattributes",
+      "type": "file",
+      "size": 46,
+      "url": "https://github.com/deepseek-ai/3FS/blob/vnext/.gitattributes"
+    },
+    {
+      "name": ".gitignore",
+      "type": "file",
+      "size": 433,
+      "url": "https://github.com/deepseek-ai/3FS/blob/vnext/.gitignore"
+    },
+    {
+      "name": ".gitmodules",
+      "type": "file",
+      "size": 1993,
+      "url": "https://github.com/deepseek-ai/3FS/blob/vnext/.gitmodules"
+    },
+    {
+      "name": "AGENTS.md",
+      "type": "file",
+      "size": 4945,
+      "url": "https://github.com/deepseek-ai/3FS/blob/vnext/AGENTS.md"
+    },
+    {
+      "name": "Cargo.lock",
+      "type": "file",
+      "size": 96037,
+      "url": "https://github.com/deepseek-ai/3FS/blob/vnext/Cargo.lock"
+    },
+    {
+      "name": "Cargo.toml",
+      "type": "file",
+      "size": 362,
+      "url": "https://github.com/deepseek-ai/3FS/blob/vnext/Cargo.toml"
+    },
+    {
+      "name": "CMakeLists.txt",
+      "type": "file",
+      "size": 14926,
+      "url": "https://github.com/deepseek-ai/3FS/blob/vnext/CMakeLists.txt"
+    },
+    {
+      "name": "CMakePresets.json",
+      "type": "file",
+      "size": 2842,
+      "url": "https://github.com/deepseek-ai/3FS/blob/vnext/CMakePresets.json"
+    },
+    {
+      "name": "LICENSE",
+      "type": "file",
+      "size": 1070,
+      "url": "https://github.com/deepseek-ai/3FS/blob/vnext/LICENSE"
+    },
+    {
+      "name": "README.md",
+      "type": "file",
+      "size": 16602,
+      "url": "https://github.com/deepseek-ai/3FS/blob/vnext/README.md"
+    },
+    {
+      "name": "setup_hf3fs_utils.py",
+      "type": "file",
+      "size": 444,
+      "url": "https://github.com/deepseek-ai/3FS/blob/vnext/setup_hf3fs_utils.py"
+    },
+    {
+      "name": "setup.py",
+      "type": "file",
+      "size": 7458,
+      "url": "https://github.com/deepseek-ai/3FS/blob/vnext/setup.py"
+    },
+    {
+      "name": "tsan_ignore.txt",
+      "type": "file",
+      "size": 69,
+      "url": "https://github.com/deepseek-ai/3FS/blob/vnext/tsan_ignore.txt"
+    },
+    {
+      "name": "tsan_suppressions.txt",
+      "type": "file",
+      "size": 34,
+      "url": "https://github.com/deepseek-ai/3FS/blob/vnext/tsan_suppressions.txt"
+    }
+  ],
+  "workflowRuns": [
+    {
+      "name": "Build",
+      "status": "action_required",
+      "url": "https://github.com/deepseek-ai/3FS/actions/runs/51262269103",
+      "branch": "fix/test-shuffle-missing-fstream",
+      "updatedAt": "2026-12-23T06:05:18Z"
+    },
+    {
+      "name": "Graph Update: uv in /deploy/data_placement #1800379626",
+      "status": "success",
+      "url": "https://github.com/deepseek-ai/3FS/actions/runs/50249178893",
+      "branch": "vnext",
+      "updatedAt": "2026-12-18T07:35:53Z"
+    },
+    {
+      "name": "Graph Update: pip in /. #1800379620",
+      "status": "success",
+      "url": "https://github.com/deepseek-ai/3FS/actions/runs/50249178846",
+      "branch": "vnext",
+      "updatedAt": "2026-12-18T07:35:39Z"
+    }
+  ],
+  "community": {
+    "healthPercentage": 37,
+    "hasCodeOfConduct": false,
+    "hasContributing": false,
+    "hasIssueTemplate": false,
+    "hasPullRequestTemplate": false
+  },
+  "branchCount": 2,
+  "tagCount": 1,
+  "fundingLinks": [],
+  "openIssuesOnly": 141,
+  "openPRs": 98,
+  "releaseCount": 0,
+  "discussionsEnabled": false,
+  "discussionCount": 0,
+  "discussions": [],
+  "closedIssues": 124,
+  "mergedPRs": 124,
+  "environmentCount": 1,
+  "isFork": false,
+  "isInOrganization": true,
+  "securityPolicyUrl": null,
+  "codeOfConduct": null,
+  "latestRelease": null,
+  "codeFrequency": [
+    {
+      "week": "2026-12-13",
+      "additions": 1019771,
+      "deletions": 2
+    },
+    {
+      "week": "2026-12-20",
+      "additions": 454,
+      "deletions": 21
+    }
+  ],
+  "factsVersion": 3,
+  "factsUpdatedAt": "2026-12-24T12:50:32.547Z",
+  "starHistory": {
+    "version": 2,
+    "points": [
+      {
+        "date": "2025-02-23",
+        "stars": 7165
+      },
+      {
+        "date": "2025-03-02",
+        "stars": 10207
+      },
+      {
+        "date": "2025-03-09",
+        "stars": 10612
+      },
+      {
+        "date": "2025-03-16",
+        "stars": 10959
+      },
+      {
+        "date": "2025-03-23",
+        "stars": 11190
+      },
+      {
+        "date": "2025-03-30",
+        "stars": 11301
+      },
+      {
+        "date": "2025-04-06",
+        "stars": 11396
+      },
+      {
+        "date": "2025-04-13",
+        "stars": 11644
+      },
+      {
+        "date": "2025-04-20",
+        "stars": 11732
+      },
+      {
+        "date": "2025-04-27",
+        "stars": 11785
+      },
+      {
+        "date": "2025-05-04",
+        "stars": 11823
+      },
+      {
+        "date": "2025-05-11",
+        "stars": 11875
+      },
+      {
+        "date": "2025-05-18",
+        "stars": 11925
+      },
+      {
+        "date": "2025-05-25",
+        "stars": 11967
+      },
+      {
+        "date": "2025-06-01",
+        "stars": 11993
+      },
+      {
+        "date": "2025-06-08",
+        "stars": 12006
+      },
+      {
+        "date": "2025-06-15",
+        "stars": 12029
+      },
+      {
+        "date": "2025-06-22",
+        "stars": 12051
+      },
+      {
+        "date": "2025-06-29",
+        "stars": 12081
+      },
+      {
+        "date": "2025-07-06",
+        "stars": 12113
+      },
+      {
+        "date": "2025-07-13",
+        "stars": 12126
+      },
+      {
+        "date": "2025-07-20",
+        "stars": 12141
+      },
+      {
+        "date": "2025-07-27",
+        "stars": 12168
+      },
+      {
+        "date": "2025-08-03",
+        "stars": 12181
+      },
+      {
+        "date": "2025-08-10",
+        "stars": 12217
+      },
+      {
+        "date": "2025-08-17",
+        "stars": 12235
+      },
+      {
+        "date": "2025-08-24",
+        "stars": 12255
+      },
+      {
+        "date": "2025-08-31",
+        "stars": 12266
+      },
+      {
+        "date": "2025-09-07",
+        "stars": 12279
+      },
+      {
+        "date": "2025-09-14",
+        "stars": 12303
+      },
+      {
+        "date": "2025-09-21",
+        "stars": 12324
+      },
+      {
+        "date": "2025-09-28",
+        "stars": 12337
+      },
+      {
+        "date": "2025-10-05",
+        "stars": 12349
+      },
+      {
+        "date": "2025-10-12",
+        "stars": 12357
+      },
+      {
+        "date": "2025-10-19",
+        "stars": 12375
+      },
+      {
+        "date": "2025-10-26",
+        "stars": 12391
+      },
+      {
+        "date": "2025-11-02",
+        "stars": 12405
+      },
+      {
+        "date": "2025-11-09",
+        "stars": 12411
+      },
+      {
+        "date": "2025-11-16",
+        "stars": 12418
+      },
+      {
+        "date": "2025-11-23",
+        "stars": 12428
+      },
+      {
+        "date": "2025-11-30",
+        "stars": 12437
+      },
+      {
+        "date": "2025-12-07",
+        "stars": 12446
+      },
+      {
+        "date": "2025-12-14",
+        "stars": 12454
+      },
+      {
+        "date": "2025-12-21",
+        "stars": 12461
+      },
+      {
+        "date": "2025-12-28",
+        "stars": 12476
+      },
+      {
+        "date": "2026-01-04",
+        "stars": 12493
+      },
+      {
+        "date": "2026-01-11",
+        "stars": 12508
+      },
+      {
+        "date": "2026-01-18",
+        "stars": 12521
+      },
+      {
+        "date": "2026-01-25",
+        "stars": 12538
+      },
+      {
+        "date": "2026-02-01",
+        "stars": 12553
+      },
+      {
+        "date": "2026-02-08",
+        "stars": 12555
+      },
+      {
+        "date": "2026-02-15",
+        "stars": 12558
+      },
+      {
+        "date": "2026-02-22",
+        "stars": 12567
+      },
+      {
+        "date": "2026-03-01",
+        "stars": 12573
+      },
+      {
+        "date": "2026-03-08",
+        "stars": 12579
+      },
+      {
+        "date": "2026-03-15",
+        "stars": 12583
+      },
+      {
+        "date": "2026-03-22",
+        "stars": 12589
+      },
+      {
+        "date": "2026-03-29",
+        "stars": 12592
+      },
+      {
+        "date": "2026-04-05",
+        "stars": 12596
+      },
+      {
+        "date": "2026-04-12",
+        "stars": 12597
+      },
+      {
+        "date": "2026-04-19",
+        "stars": 12602
+      },
+      {
+        "date": "2026-04-26",
+        "stars": 12605
+      },
+      {
+        "date": "2026-05-03",
+        "stars": 12607
+      },
+      {
+        "date": "2026-05-10",
+        "stars": 12612
+      },
+      {
+        "date": "2026-05-17",
+        "stars": 12618
+      },
+      {
+        "date": "2026-05-24",
+        "stars": 12620
+      },
+      {
+        "date": "2026-05-31",
+        "stars": 12622
+      },
+      {
+        "date": "2026-06-07",
+        "stars": 12623
+      },
+      {
+        "date": "2026-06-14",
+        "stars": 12626
+      },
+      {
+        "date": "2026-06-21",
+        "stars": 12628
+      },
+      {
+        "date": "2026-06-28",
+        "stars": 12631
+      },
+      {
+        "date": "2026-08-02",
+        "stars": 12632
+      },
+      {
+        "date": "2026-08-16",
+        "stars": 12633
+      },
+      {
+        "date": "2026-08-30",
+        "stars": 12636
+      },
+      {
+        "date": "2026-09-06",
+        "stars": 12639
+      },
+      {
+        "date": "2026-09-13",
+        "stars": 12641
+      },
+      {
+        "date": "2026-10-30",
+        "stars": 12642
+      },
+      {
+        "date": "2026-11-03",
+        "stars": 12644
+      },
+      {
+        "date": "2026-12-11",
+        "stars": 12645
+      }
+    ],
+    "source": "gharchive-clickhouse",
+    "scale": 1.445,
+    "coverage": 0.692,
+    "events": 8750,
+    "sampledAt": "2026-12-24T12:51:31.172Z"
+  }
+}

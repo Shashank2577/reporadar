@@ -1,0 +1,3297 @@
+{
+  "id": "anthropics/sandbox-runtime",
+  "snapshots": [
+    {
+      "date": "2026-12-24",
+      "stars": 8121,
+      "forks": 741
+    }
+  ],
+  "trendingHistory": [
+    {
+      "date": "2026-12-24",
+      "period": "daily",
+      "rank": 15,
+      "starsGained": 429
+    }
+  ],
+  "owner": "anthropics",
+  "ownerAvatarUrl": "https://avatars.githubusercontent.com/u/76263028?v=4",
+  "ownerType": "Organization",
+  "name": "sandbox-runtime",
+  "description": "A lightweight sandboxing tool for enforcing filesystem and network restrictions on arbitrary processes at the OS level, without requiring a container.",
+  "url": "https://github.com/anthropics/sandbox-runtime",
+  "homepage": null,
+  "license": "Apache-2.0",
+  "language": "TypeScript",
+  "topics": [],
+  "stars": 8121,
+  "forks": 741,
+  "watchers": 28,
+  "openIssues": 424,
+  "createdAt": "2025-10-20T02:52:10Z",
+  "pushedAt": "2026-12-23T00:29:25Z",
+  "defaultBranch": "main",
+  "archived": false,
+  "updatedAt": "2026-12-24T12:50:25.484Z",
+  "languages": {
+    "TypeScript": 4204133,
+    "JavaScript": 6649,
+    "Shell": 34
+  },
+  "commitCount": 908,
+  "readmeExcerpt": "# Anthropic Sandbox Runtime (srt)\n\nA lightweight sandboxing tool for enforcing filesystem and network restrictions on arbitrary processes at the OS level, without requiring a container.\n\n`srt` uses native OS sandboxing primitives (`sandbox-exec` on macOS, `bubblewrap` on Linux) and proxy-based network filtering. It can be used to sandbox the behaviour of agents, local MCP servers, bash commands and arbitrary processes.\n\n> **Beta Research Preview**\n>\n> The Sandbox Runtime is a research preview developed for [Claude Code](https://www.claude.com/product/claude-code) to enable safer AI agents. It's being made available as an early open source preview to help the broader ecosystem build more secure agentic systems. As this is an early research preview, APIs and configuration formats may evolve. We welcome feedback and contributions to make AI agents safer by default!\n\n## Installation\n\n```bash\nnpm install -g @anthropic-ai/sandbox-runtime\n```\n\n## Basic Usage\n\n```bash\n# Network restrictions\n$ srt \"curl anthropic.com\"\nRunning: curl anthropic.com\n<html>...</html>  # Request succeeds\n\n$ srt \"curl example.com\"\nRunning: curl example.com\nConnection blocked by network allowlist  # Request blocked\n\n# Filesystem restrictions\n$ srt \"cat README.md\"\nRunning: cat README.md\n# Anthropic Sandb...  # Current directory access allowed\n\n$ srt \"cat ~/.ssh/id_rsa\"\nRunning: cat ~/.ssh/id_rsa\ncat: /Users/ollie/.ssh/id_rsa: Operation not permitted  # Specific file blocked\n```\n\n## Overview\n\nThis package provides a standalone sandbox implementation that can be used as both a CLI tool and a library. It's designed with a **secure-by-default** philosophy tailored for common developer use cases: processes start with minimal access, and you explicitly poke only the holes you need.\n\n**Key capabilities:**\n\n- **Network restrictions**: Control which hosts/domains can be accessed via HTTP/HTTPS and other protocols\n- **Filesystem restrictions**: Control which files/directories can be read/written\n- **Unix socket restrictions**: Control access to local IPC sockets\n- **Violation monitoring**: On macOS, tap into the system's sandbox violation log store for real-time alerts\n\n### Example Use Case: Sandboxing MCP Servers\n\nA key use case is sandboxing Model Context Protocol (MCP) servers to restrict their capabilities. For example, to sandbox the filesystem MCP server:\n\n**Without sandboxing** (`.mcp.json`):\n\n```json\n{\n  \"mcpServers\": {\n    \"filesystem\": {\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"@modelcontextprotocol/server-filesystem\"]\n    }\n  }\n}\n```\n\n**With sandboxing** (`.mcp.json`):\n\n```json\n{\n  \"mcpServers\": {\n    \"filesystem\": {\n      \"command\": \"srt\",\n      \"args\": [\"npx\", \"-y\", \"@modelcontextprotocol/server-filesystem\"]\n    }\n  }\n}\n```\n\nThen configure restrictions in `~/.srt-settings.json`:\n\n```json\n{\n  \"filesystem\": {\n    \"denyRead\": [],\n    \"allowWrite\": [\".\"],\n    \"denyWrite\": [\"~/sensitive-folder\"]\n  },\n  \"network\": {\n    \"allowedDomains\": [],\n    \"deniedDomains\": []\n  }\n}\n```\n\nNow the MCP server will be blocked from writing to the denied path:\n\n```\n> Write a file to ~/sensitive-folder\n✗ Error: EPERM: operation not permitted, open '/Users/ollie/sensitive-folder/test.txt'\n```\n\n## How It Works\n\nThe sandbox uses OS-level primitives to enforce restrictions that apply to the entire process tree:\n\n- **macOS**: Uses `sandbox-exec` with dynamically generated [Seatbelt profiles](https://reverse.put.as/wp-content/uploads/2011/09/Apple-Sandbox-Guide-v1.0.pdf)\n- **Linux**: Uses [bubblewrap](https://github.com/containers/bubblewrap) for containerization with network namespace isolation\n- **Windows**: Runs the sandboxed process under a dedicated `srt-sandbox` local user account, with a [Windows Filtering Platform](https://learn.microsoft.com/en-us/windows/win32/fwp/windows-filtering-platform-start-page) egress fence keyed on that account's SID, a write-restricted token, and explicit ACEs on the working tree\n\n\n\n### Dual Isolation Model\n\nBoth filesystem and network isolation are required for effective sandboxing. Without file isolation, a compromised process could exfiltrate SSH keys or other sensitive files. Without network isolation, a process could escape the sandbox and gain unrestricted network access.\n\n**Filesystem Isolation** enforces read and write restrictions:\n\n- **Read** (deny-then-allow pattern): By default, read access is allowed everywhere. You can deny broad regions (e.g., `/Users`) and then re-allow specific paths within them (e.g., `.`). `allowRead` takes precedence over `denyRead` — the opposite of write, where `denyWrite` takes precedence over `allowWrite`. A `denyRead` entry that is more specific than the `allowRead` region it falls inside (e.g. `denyRead: [\"**/.env\"]` or `[\"./secrets\"]` with `allowRead: [\".\"]`) still stays denied.\n- **Write** (allow-only pattern): By default, write access is denied everywhere. You must explicitly allow paths (e.g., `.`, `/tmp`). An empty allow list means no write access.\n\n**Network Isolation** (allow-only pattern): By default, all network access is denied. You must explicitly allow domains. An empty allowedDomains list means no network access. Network traffic is routed through proxy servers running on the host:\n\n- **Linux**: Requests are routed via the filesystem over a Unix domain socket. The network namespace of the sandboxed process is removed entirely, so all network traffic must go through the proxies running on the host (listening on Unix sockets that are bind-mounted into the sandbox)\n\n- **macOS**: The Seatbelt profile allows communication only to a specific localhost port. The proxies listen on this port, creating a controlled channel for all network access\n\n- **Windows**: A machine-wide WFP filter set blocks outbound connections made by processes running as the `srt-sandbox` account except loopback to the proxy port range. The proxies listen inside that range, creating a controlled channel for all network access. The filters do not follow a sandboxed process that puts a different token on a thread before creating a socket, nor traffic that a system service carries on its behalf; see the Windows [Known limitations](#known-limitations)\n\nBoth HTTP/HTTPS (via HTTP proxy) and other TCP traffic (via SOCKS5 proxy) are mediated by these proxies, which enforce your domain allowlists and denylists.\n\nFor more details on sandboxing in Claude Code, see:\n\n- [Claude Code Sandboxing Documentation](https://docs.claude.com/en/docs/claude-code/sandboxing)\n- [Beyond Permission Prompts: Making Claude Code More Secure and Autonomous](https://www.anthropic.com/engineering/claude-code-sandboxing)\n\n## Architecture\n\n```\nsrc/\n├── index.ts                  # Library exports\n├── cli.ts                    # CLI entrypoint (srt command)\n├── utils/                    # Shared utilities\n│   ├── debug.ts             # Debug logging\n│   ├── settings.ts          # Settings reader (permissions + sandbox config)\n│   ├── platform.ts          # Platform detection\n│   └── exec.ts              # Command execution utilities\n└── sandbox/                  # Sandbox implementation\n    ├── sandbox-manager.ts    # Main sandbox manager\n    ├── sandbox-schemas.ts    # Zod schemas for validation\n    ├── sandbox-violation-store.ts # Violation tracking\n    ├── sandbox-utils.ts      # Shared sandbox utilities\n    ├── http-proxy.ts         # HTTP/HTTPS proxy for network filtering\n    ├── socks-proxy.ts        # SOCKS5 proxy for network filtering\n    ├── linux-sandbox-utils.ts # Linux bubblewrap sandboxing\n    ├── macos-sandbox-utils.ts # macOS sandbox-exec sandboxing\n    └── windows-sandbox-utils.ts # Windows srt-win sandboxing\n```\n\n## Usage\n\n### As a CLI tool\n\nThe `srt` command (Anthropic Sandbox Runtime) wraps any command with security boundaries:\n\n```bash\n# Run a command in the sandbox\nsrt echo \"hello world\"\n\n# With debug logging\nsrt --debug curl https://example.com\n\n# Specify custom settings file\nsrt --settings /path/to/srt-settings.json npm install\n```\n\nThe settings file is optional — with no file at `~/.srt-settings.json`, `srt`\nruns with built-in defaults: no network access, no writes outside the default\nwrite paths, and unrestricted reads. A settings file that _is_ there but is\nempty, cannot be read, or does not validate is an error: `srt` says so and\nexits rather than falling back to those defaults, which are a different\nconfig rather than a weaker one — falling back would drop the file's\n`denyRead`, `allowRead` and credential rules along with everything else it\nsaid. The same goes for a file named with `--settings`, which must also\nexist.\n\n#### Updating the config while the command runs: `--control-fd`\n\n`--control-fd <fd>` reads config updates from a descriptor the caller has\nalready opened, one JSON object per line in the same shape as the settings\nfile. Each line replaces the whole config and is validated against the same\nschema, so a line is a complete config rather than a patch: `network` and\n`filesystem` are required, and a key the line leaves out goes back to its\ndefault.\n\n```bash\n# fd 3 is the read end of a pipe the caller writes lines to\nsrt --control-fd 3 -- npm test\n```\n\nWhat an accepted line changes once the command is running:\n\n- The network lists — `network.allowedDomains`, `deniedDomains` (with\n  `deniedDomainReasons`) and `deniedResolvedAddresses` — take effect on the\n  next connection, on every platform: the proxy consults them per request,\n  and the resolved-address check is rebuilt from the same line. So do\n  `network.mitmProxy` and `network.tlsTerminate.excludeDomains`, which it\n  reads per request too.\n- `credentials.sigv4` takes effect on the next request, provided srt\n  started with a `credentials` block: the signing hook is installed only\n  then, and reads the policies per request rather than capturing them.\n- Nothing else changes. The filesystem rules are already in the seatbelt\n  profile, the bubblewrap argv or the Windows ACEs, the credential masks\n  were built when the command was wrapped, and the running proxy servers\n  captured `network.parentProxy`, and whether TLS is terminated at all,\n  when they started.\n- On Windows, srt notices a line whose file-access set (`filesystem.*`\n  together with `credentials.files`) differs from the one applied at\n  startup, and says so only under `SRT_DEBUG`: the ACL grant is\n  session-wide, so the set applied at startup stays in force. The rest of\n  the line is applied as above.\n\nHow srt reads the channel, and what it refuses:\n\n- The descriptor must be an integer **3 or above** and readable — `0`-`2`\n  are the standard streams. srt exits with an error instead of running the\n  command when it cannot read the descriptor it was given, so a dead\n  channel never passes for a live one. A channel that dies before it has\n  delivered a single update takes the command down with it; one that dies\n  after says so and leaves the command running under the config last\n  applied.\n- A line that is not a valid config is reported on stderr and dropped; the\n  previous config stays in force. The line itself goes to the debug log\n  rather than to the terminal, and a blank line is ignored silently.\n- srt starts reading only once the sandbox is up, so an update written\n  before then waits in the channel rather than being lost — and cannot be\n  overwritten by the config the sandbox starts with. Such a line may be read\n  while the command is still being wrapped, and is then the config it is\n  wrapped with, filesystem rules included. Whether it is read that early\n  depends on how long the wrap takes (on Linux, a deny glob over a large\n  tree is long enough), so a rule the command must start under belongs in\n  the settings file.\n- srt **exits with the wrapped command** and does not wait for the writer\n  to close the descriptor. End of input is not an error either: the\n  command keeps running under the config last applied.\n- Give srt a **dedicated, read-only end**. srt puts a pipe or socket into\n  non-blocking mode, and that flag lives on the open file description, so",
+  "contributors": [
+    {
+      "login": "ig-ant",
+      "url": "https://github.com/ig-ant",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/278458262?v=4",
+      "contributions": 160
+    },
+    {
+      "login": "elhajjj",
+      "url": "https://github.com/elhajjj",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/19651160?v=4",
+      "contributions": 143
+    },
+    {
+      "login": "ronleizrowice-ant",
+      "url": "https://github.com/ronleizrowice-ant",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/272939801?v=4",
+      "contributions": 125
+    },
+    {
+      "login": "shawnm-anthropic",
+      "url": "https://github.com/shawnm-anthropic",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/227474143?v=4",
+      "contributions": 115
+    },
+    {
+      "login": "ollie-anthropic",
+      "url": "https://github.com/ollie-anthropic",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/159198875?v=4",
+      "contributions": 92
+    },
+    {
+      "login": "ddworken",
+      "url": "https://github.com/ddworken",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/5304541?v=4",
+      "contributions": 85
+    },
+    {
+      "login": "dylan-conway",
+      "url": "https://github.com/dylan-conway",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/35280289?v=4",
+      "contributions": 49
+    },
+    {
+      "login": "dannycochran",
+      "url": "https://github.com/dannycochran",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1217178?v=4",
+      "contributions": 23
+    },
+    {
+      "login": "poteat",
+      "url": "https://github.com/poteat",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/7668446?v=4",
+      "contributions": 19
+    },
+    {
+      "login": "ant-kurt",
+      "url": "https://github.com/ant-kurt",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/209710463?v=4",
+      "contributions": 15
+    }
+  ],
+  "releases": [
+    {
+      "name": "v0.0.84",
+      "tag": "v0.0.84",
+      "url": "https://github.com/anthropics/sandbox-runtime/releases/tag/v0.0.84",
+      "publishedAt": "2026-12-18T22:00:00Z",
+      "prerelease": false,
+      "body": "## What's Changed\r\n* ci: install ripgrep on macOS from its release, not Homebrew by @bcherny in https://github.com/anthropics/sandbox-runtime/pull/901\r\n* ci: run the Windows and Linux tests in parts, side by side by @bcherny in https://github.com/anthropics/sandbox-runtime/pull/902\r\n* Add networkOnly, a macOS profile that restricts only the network by @bcherny in https://github.com/anthropics/sandbox-runtime/pull/899\r\n* Add default allow or deny, and rules on network requests by @bcherny in https://github.com/anthropics/sandbox-runtime/pull/910\r\n* srt-proxy: add --parent-proxy, to send every request through another proxy by @jdjiang-ant in https://github.com/anthropics/sandbox-runtime/pull/916\r\n* Release v0.0.84 by @jdjiang-ant in https://github.com/anthropics/sandbox-runtime/pull/920\r\n\r\n## New Contributors\r\n* @jdjiang-ant made their first contribution in https://github.com/anthropics/sandbox-runtime/pull/916\r\n\r\n**Full Changelog**: https://github.com/anthropics/sandbox-runtime/compare/v0.0.83...v0.0.84",
+      "downloads": 0,
+      "reactions": 1
+    },
+    {
+      "name": "v0.0.83",
+      "tag": "v0.0.83",
+      "url": "https://github.com/anthropics/sandbox-runtime/releases/tag/v0.0.83",
+      "publishedAt": "2026-11-13T02:21:12Z",
+      "prerelease": false,
+      "body": "### Changed\r\n\r\n- **Windows MXC backend:** `@microsoft/mxc-sdk` is now an optional peer dependency. npm users of `windows.backend: 'mxc'` must install it themselves or pass `windowsMxcSdk`. (#822)\r\n\r\n### New\r\n\r\n- **Windows MXC backend:** `initialize()` accepts `windowsMxcSdk`, so an embedding program can supply its own MXC SDK. The `MxcSdk` types are exported. (#820)\r\n- **Windows MXC backend:** `spawnSandboxed()` accepts `env` for the child process. (#822)",
+      "downloads": 0,
+      "reactions": 0
+    },
+    {
+      "name": "v0.0.82",
+      "tag": "v0.0.82",
+      "url": "https://github.com/anthropics/sandbox-runtime/releases/tag/v0.0.82",
+      "publishedAt": "2026-11-09T23:38:47Z",
+      "prerelease": false,
+      "body": "### Changed\r\n\r\n- **Windows: the profile read grant is narrower.** It now covers a built-in list of tool directories instead of the whole profile, and `initialize()` upgrades an older grant by itself. Tools only in `scoop`, `.local`, uv's folders or elsewhere under `.config` need adding with `srt-win profile grant --include`. (#767)\r\n- **`network.mitmProxy`:** a SOCKS connection to a `mitmProxy.domains` host now goes through the MITM socket, as an HTTP CONNECT already did, so a TLS client on it has to trust that proxy's CA. (#764)\r\n\r\n### New\r\n\r\n- **Windows: opt-in MXC BaseContainer backend.** Set `windows.backend: 'mxc'` and start commands with `SandboxManager.spawnSandboxed()`. Needs Node 24+ and the optional dependency `@microsoft/mxc-sdk`. MSYS2 programs, Git Bash included, don't run under it yet. (#766)\r\n\r\n### Fixed\r\n\r\n- The HTTP proxy logs only fixed fields of an upstream error, since a message or stack can carry credentials. (#766)\r\n- Windows error messages print the correct `npx @anthropic-ai/sandbox-runtime windows-install`. (#774)",
+      "downloads": 0,
+      "reactions": 0
+    },
+    {
+      "name": "v0.0.81",
+      "tag": "v0.0.81",
+      "url": "https://github.com/anthropics/sandbox-runtime/releases/tag/v0.0.81",
+      "publishedAt": "2026-10-20T01:01:41Z",
+      "prerelease": false,
+      "body": "Every change in this release is on Windows. Nothing changes on macOS or Linux.\n\n### Read this first\n\n- **Run the install again.** The setup version changed: a session on an earlier install rejects with `reinstall_required` and the command to run. The network filters also change only when the install is run. (#708, #745)\n- **Sandboxed commands run under a write-restricted token.** The sandbox account is a member of `Users`, so a command could create and modify files wherever `Users` or `Authenticated Users` hold write access, whatever the allow list said. It no longer can. This is the only mode: `windows.writeRestrictedToken` is accepted and ignored. Schannel-based tools (the system `curl.exe`, .NET and PowerShell web requests) do not work under this token and have to run outside the sandbox. (#708)\n- **The install makes the user's profile readable to sandboxed commands**, read and execute only, minus a built-in list of credential stores, as the home directory is on macOS and Linux. Tools installed in the profile run, and package managers find the user's configuration. Configuration that can hold feed tokens is readable on purpose: `.npmrc`, pip and NuGet config, Maven settings, Gra",
+      "downloads": 0,
+      "reactions": 1
+    },
+    {
+      "name": "v0.0.80",
+      "tag": "v0.0.80",
+      "url": "https://github.com/anthropics/sandbox-runtime/releases/tag/v0.0.80",
+      "publishedAt": "2026-10-16T19:52:16Z",
+      "prerelease": false,
+      "body": "### Read this first\r\n\r\n- **The ask callback allows a connection only with `true`.** A callback that resolved to another truthy value (`1`, a string, an object) allowed in 0.0.79 and now denies. It may also resolve to `{ allow: false, reason }`. (#591)\r\n- **Linux: a sandboxed command stays in the namespaces made for it.** It can no longer create a user namespace, or a mount namespace of its own. Whatever sandboxes itself that way stops working inside the sandbox by default: the namespace sandbox of Chromium and Electron, rootless podman or buildah, a nested bubblewrap, `unshare -r`. `allowNestedUserNamespaces: true` lifts it, for the configuration or for a single wrap. An embedder that compiles the seccomp helper into its own binary has to rebuild it. (#588, #617)\r\n- **Linux: `denyWrite` takes precedence over `allowWrite` however the two are nested.** A write path beneath a `denyWrite` directory is now read-only, as on macOS. (#684)\r\n- **With a `filterRequest`, a request target that names another path once normalised is answered 400.** `network.ambiguousRequestTarget` chooses between `\"refuse\"` (the default), `\"asSpelled\"` (what 0.0.79 sent) and `\"normalize\"`. (#698)\r\n\r\n### Fixed: d",
+      "downloads": 0,
+      "reactions": 2
+    }
+  ],
+  "readmeHtml": "<div id=\"readme\" class=\"md\" data-path=\"README.md\"><article class=\"markdown-body entry-content container-lg\" itemprop=\"text\"><div class=\"markdown-heading\" dir=\"auto\"><h1 class=\"heading-element\" dir=\"auto\">Anthropic Sandbox Runtime (srt)</h1></div>\n<p dir=\"auto\">A lightweight sandboxing tool for enforcing filesystem and network restrictions on arbitrary processes at the OS level, without requiring a container.</p>\n<p dir=\"auto\"><code>srt</code> uses native OS sandboxing primitives (<code>sandbox-exec</code> on macOS, <code>bubblewrap</code> on Linux) and proxy-based network filtering. It can be used to sandbox the behaviour of agents, local MCP servers, bash commands and arbitrary processes.</p>\n<blockquote>\n<p dir=\"auto\"><strong>Beta Research Preview</strong></p>\n<p dir=\"auto\">The Sandbox Runtime is a research preview developed for <a href=\"https://www.claude.com/product/claude-code\" rel=\"nofollow\">Claude Code</a> to enable safer AI agents. It's being made available as an early open source preview to help the broader ecosystem build more secure agentic systems. As this is an early research preview, APIs and configuration formats may evolve. We welcome feedback and contributions to make AI agents safer by default!</p>\n</blockquote>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Installation</h2></div>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"npm install -g @anthropic-ai/sandbox-runtime\"><pre>npm install -g @anthropic-ai/sandbox-runtime</pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Basic Usage</h2></div>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"# Network restrictions\n$ srt &quot;curl anthropic.com&quot;\nRunning: curl anthropic.com\n&lt;html&gt;...&lt;/html&gt;  # Request succeeds\n\n$ srt &quot;curl example.com&quot;\nRunning: curl example.com\nConnection blocked by network allowlist  # Request blocked\n\n# Filesystem restrictions\n$ srt &quot;cat README.md&quot;\nRunning: cat README.md\n# Anthropic Sandb...  # Current directory access allowed\n\n$ srt &quot;cat ~/.ssh/id_rsa&quot;\nRunning: cat ~/.ssh/id_rsa\ncat: /Users/ollie/.ssh/id_rsa: Operation not permitted  # Specific file blocked\"><pre><span class=\"pl-c\"><span class=\"pl-c\">#</span> Network restrictions</span>\n$ srt <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>curl anthropic.com<span class=\"pl-pds\">\"</span></span>\nRunning: curl anthropic.com\n<span class=\"pl-k\">&lt;</span>html<span class=\"pl-k\">&gt;</span>...<span class=\"pl-k\">&lt;</span>/html<span class=\"pl-k\">&gt;</span>  <span class=\"pl-c\"><span class=\"pl-c\">#</span> Request succeeds</span>\n\n$ srt <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>curl example.com<span class=\"pl-pds\">\"</span></span>\nRunning: curl example.com\nConnection blocked by network allowlist  <span class=\"pl-c\"><span class=\"pl-c\">#</span> Request blocked</span>\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> Filesystem restrictions</span>\n$ srt <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>cat README.md<span class=\"pl-pds\">\"</span></span>\nRunning: cat README.md\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> Anthropic Sandb...  # Current directory access allowed</span>\n\n$ srt <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>cat ~/.ssh/id_rsa<span class=\"pl-pds\">\"</span></span>\nRunning: cat <span class=\"pl-k\">~</span>/.ssh/id_rsa\ncat: /Users/ollie/.ssh/id_rsa: Operation not permitted  <span class=\"pl-c\"><span class=\"pl-c\">#</span> Specific file blocked</span></pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Overview</h2></div>\n<p dir=\"auto\">This package provides a standalone sandbox implementation that can be used as both a CLI tool and a library. It's designed with a <strong>secure-by-default</strong> philosophy tailored for common developer use cases: processes start with minimal access, and you explicitly poke only the holes you need.</p>\n<p dir=\"auto\"><strong>Key capabilities:</strong></p>\n<ul dir=\"auto\">\n<li><strong>Network restrictions</strong>: Control which hosts/domains can be accessed via HTTP/HTTPS and other protocols</li>\n<li><strong>Filesystem restrictions</strong>: Control which files/directories can be read/written</li>\n<li><strong>Unix socket restrictions</strong>: Control access to local IPC sockets</li>\n<li><strong>Violation monitoring</strong>: On macOS, tap into the system's sandbox violation log store for real-time alerts</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Example Use Case: Sandboxing MCP Servers</h3></div>\n<p dir=\"auto\">A key use case is sandboxing Model Context Protocol (MCP) servers to restrict their capabilities. For example, to sandbox the filesystem MCP server:</p>\n<p dir=\"auto\"><strong>Without sandboxing</strong> (<code>.mcp.json</code>):</p>\n<div class=\"highlight highlight-source-json notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"{\n  &quot;mcpServers&quot;: {\n    &quot;filesystem&quot;: {\n      &quot;command&quot;: &quot;npx&quot;,\n      &quot;args&quot;: [&quot;-y&quot;, &quot;@modelcontextprotocol/server-filesystem&quot;]\n    }\n  }\n}\"><pre>{\n  <span class=\"pl-ent\">\"mcpServers\"</span>: {\n    <span class=\"pl-ent\">\"filesystem\"</span>: {\n      <span class=\"pl-ent\">\"command\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>npx<span class=\"pl-pds\">\"</span></span>,\n      <span class=\"pl-ent\">\"args\"</span>: [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>-y<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>@modelcontextprotocol/server-filesystem<span class=\"pl-pds\">\"</span></span>]\n    }\n  }\n}</pre></div>\n<p dir=\"auto\"><strong>With sandboxing</strong> (<code>.mcp.json</code>):</p>\n<div class=\"highlight highlight-source-json notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"{\n  &quot;mcpServers&quot;: {\n    &quot;filesystem&quot;: {\n      &quot;command&quot;: &quot;srt&quot;,\n      &quot;args&quot;: [&quot;npx&quot;, &quot;-y&quot;, &quot;@modelcontextprotocol/server-filesystem&quot;]\n    }\n  }\n}\"><pre>{\n  <span class=\"pl-ent\">\"mcpServers\"</span>: {\n    <span class=\"pl-ent\">\"filesystem\"</span>: {\n      <span class=\"pl-ent\">\"command\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>srt<span class=\"pl-pds\">\"</span></span>,\n      <span class=\"pl-ent\">\"args\"</span>: [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>npx<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>-y<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>@modelcontextprotocol/server-filesystem<span class=\"pl-pds\">\"</span></span>]\n    }\n  }\n}</pre></div>\n<p dir=\"auto\">Then configure restrictions in <code>~/.srt-settings.json</code>:</p>\n<div class=\"highlight highlight-source-json notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"{\n  &quot;filesystem&quot;: {\n    &quot;denyRead&quot;: [],\n    &quot;allowWrite&quot;: [&quot;.&quot;],\n    &quot;denyWrite&quot;: [&quot;~/sensitive-folder&quot;]\n  },\n  &quot;network&quot;: {\n    &quot;allowedDomains&quot;: [],\n    &quot;deniedDomains&quot;: []\n  }\n}\"><pre>{\n  <span class=\"pl-ent\">\"filesystem\"</span>: {\n    <span class=\"pl-ent\">\"denyRead\"</span>: [],\n    <span class=\"pl-ent\">\"allowWrite\"</span>: [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>.<span class=\"pl-pds\">\"</span></span>],\n    <span class=\"pl-ent\">\"denyWrite\"</span>: [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>~/sensitive-folder<span class=\"pl-pds\">\"</span></span>]\n  },\n  <span class=\"pl-ent\">\"network\"</span>: {\n    <span class=\"pl-ent\">\"allowedDomains\"</span>: [],\n    <span class=\"pl-ent\">\"deniedDomains\"</span>: []\n  }\n}</pre></div>\n<p dir=\"auto\">Now the MCP server will be blocked from writing to the denied path:</p>\n<div class=\"snippet-clipboard-content notranslate position-relative overflow-auto\" data-snippet-clipboard-copy-content=\"&gt; Write a file to ~/sensitive-folder\n✗ Error: EPERM: operation not permitted, open '/Users/ollie/sensitive-folder/test.txt'\"><pre class=\"notranslate\"><code>&gt; Write a file to ~/sensitive-folder\n✗ Error: EPERM: operation not permitted, open '/Users/ollie/sensitive-folder/test.txt'\n</code></pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">How It Works</h2></div>\n<p dir=\"auto\">The sandbox uses OS-level primitives to enforce restrictions that apply to the entire process tree:</p>\n<ul dir=\"auto\">\n<li><strong>macOS</strong>: Uses <code>sandbox-exec</code> with dynamically generated <a href=\"https://reverse.put.as/wp-content/uploads/2011/09/Apple-Sandbox-Guide-v1.0.pdf\" rel=\"nofollow\">Seatbelt profiles</a></li>\n<li><strong>Linux</strong>: Uses <a href=\"https://github.com/containers/bubblewrap\">bubblewrap</a> for containerization with network namespace isolation</li>\n<li><strong>Windows</strong>: Runs the sandboxed process under a dedicated <code>srt-sandbox</code> local user account, with a <a href=\"https://learn.microsoft.com/en-us/windows/win32/fwp/windows-filtering-platform-start-page\" rel=\"nofollow\">Windows Filtering Platform</a> egress fence keyed on that account's SID, a write-restricted token, and explicit ACEs on the working tree</li>\n</ul>\n<p dir=\"auto\"><a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://github.com/user-attachments/assets/76c838a9-19ef-4d0b-90bb-cbe1917b3551\"><img src=\"https://github.com/user-attachments/assets/76c838a9-19ef-4d0b-90bb-cbe1917b3551\" alt=\"0d1c612947c798aef48e6ab4beb7e8544da9d41a-4096x2305\" style=\"max-width: 100%;\"></a></p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Dual Isolation Model</h3></div>\n<p dir=\"auto\">Both filesystem and network isolation are required for effective sandboxing. Without file isolation, a compromised process could exfiltrate SSH keys or other sensitive files. Without network isolation, a process could escape the sandbox and gain unrestricted network access.</p>\n<p dir=\"auto\"><strong>Filesystem Isolation</strong> enforces read and write restrictions:</p>\n<ul dir=\"auto\">\n<li><strong>Read</strong> (deny-then-allow pattern): By default, read access is allowed everywhere. You can deny broad regions (e.g., <code>/Users</code>) and then re-allow specific paths within them (e.g., <code>.</code>). <code>allowRead</code> takes precedence over <code>denyRead</code> — the opposite of write, where <code>denyWrite</code> takes precedence over <code>allowWrite</code>. A <code>denyRead</code> entry that is more specific than the <code>allowRead</code> region it falls inside (e.g. <code>denyRead: [\"**/.env\"]</code> or <code>[\"./secrets\"]</code> with <code>allowRead: [\".\"]</code>) still stays denied.</li>\n<li><strong>Write</strong> (allow-only pattern): By default, write access is denied everywhere. You must explicitly allow paths (e.g., <code>.</code>, <code>/tmp</code>). An empty allow list means no write access.</li>\n</ul>\n<p dir=\"auto\"><strong>Network Isolation</strong> (allow-only pattern): By default, all network access is denied. You must explicitly allow domains. An empty allowedDomains list means no network access. Network traffic is routed through proxy servers running on the host:</p>\n<ul dir=\"auto\">\n<li>\n<p dir=\"auto\"><strong>Linux</strong>: Requests are routed via the filesystem over a Unix domain socket. The network namespace of the sandboxed process is removed entirely, so all network traffic must go through the proxies running on the host (listening on Unix sockets that are bind-mounted into the sandbox)</p>\n</li>\n<li>\n<p dir=\"auto\"><strong>macOS</strong>: The Seatbelt profile allows communication only to a specific localhost port. The proxies listen on this port, creating a controlled channel for all network access</p>\n</li>\n<li>\n<p dir=\"auto\"><strong>Windows</strong>: A machine-wide WFP filter set blocks outbound connections made by processes running as the <code>srt-sandbox</code> account except loopback to the proxy port range. The proxies listen inside that range, creating a controlled channel for all network access. The filters do not follow a sandboxed process that puts a different token on a thread before creating a socket, nor traffic that a system service carries on its behalf; see the Windows <a href=\"#known-limitations\">Known limitations</a></p>\n</li>\n</ul>\n<p dir=\"auto\">Both HTTP/HTTPS (via HTTP proxy) and other TCP traffic (via SOCKS5 proxy) are mediated by these proxies, which enforce your domain allowlists and denylists.</p>\n<p dir=\"auto\">For more details on sandboxing in Claude Code, see:</p>\n<ul dir=\"auto\">\n<li><a href=\"https://docs.claude.com/en/docs/claude-code/sandboxing\" rel=\"nofollow\">Claude Code Sandboxing Documentation</a></li>\n<li><a href=\"https://www.anthropic.com/engineering/claude-code-sandboxing\" rel=\"nofollow\">Beyond Permission Prompts: Making Claude Code More Secure and Autonomous</a></li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Architecture</h2></div>\n<div class=\"snippet-clipboard-content notranslate position-relative overflow-auto\" data-snippet-clipboard-copy-content=\"src/\n├── index.ts                  # Library exports\n├── cli.ts                    # CLI entrypoint (srt command)\n├── utils/                    # Shared utilities\n│   ├── debug.ts             # Debug logging\n│   ├── settings.ts          # Settings reader (permissions + sandbox config)\n│   ├── platform.ts          # Platform detection\n│   └── exec.ts              # Command execution utilities\n└── sandbox/                  # Sandbox implementation\n    ├── sandbox-manager.ts    # Main sandbox manager\n    ├── sandbox-schemas.ts    # Zod schemas for validation\n    ├── sandbox-violation-store.ts # Violation tracking\n    ├── sandbox-utils.ts      # Shared sandbox utilities\n    ├── http-proxy.ts         # HTTP/HTTPS proxy for network filtering\n    ├── socks-proxy.ts        # SOCKS5 proxy for network filtering\n    ├── linux-sandbox-utils.ts # Linux bubblewrap sandboxing\n    ├── macos-sandbox-utils.ts # macOS sandbox-exec sandboxing\n    └── windows-sandbox-utils.ts # Windows srt-win sandboxing\"><pre class=\"notranslate\"><code>src/\n├── index.ts                  # Library exports\n├── cli.ts                    # CLI entrypoint (srt command)\n├── utils/                    # Shared utilities\n│   ├── debug.ts             # Debug logging\n│   ├── settings.ts          # Settings reader (permissions + sandbox config)\n│   ├── platform.ts          # Platform detection\n│   └── exec.ts              # Command execution utilities\n└── sandbox/                  # Sandbox implementation\n    ├── sandbox-manager.ts    # Main sandbox manager\n    ├── sandbox-schemas.ts    # Zod schemas for validation\n    ├── sandbox-violation-store.ts # Violation tracking\n    ├── sandbox-utils.ts      # Shared sandbox utilities\n    ├── http-proxy.ts         # HTTP/HTTPS proxy for network filtering\n    ├── socks-proxy.ts        # SOCKS5 proxy for network filtering\n    ├── linux-sandbox-utils.ts # Linux bubblewrap sandboxing\n    ├── macos-sandbox-utils.ts # macOS sandbox-exec sandboxing\n    └── windows-sandbox-utils.ts # Windows srt-win sandboxing\n</code></pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Usage</h2></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">As a CLI tool</h3></div>\n<p dir=\"auto\">The <code>srt</code> command (Anthropic Sandbox Runtime) wraps any command with security boundaries:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"# Run a command in the sandbox\nsrt echo &quot;hello world&quot;\n\n# With debug logging\nsrt --debug curl https://example.com\n\n# Specify custom settings file\nsrt --settings /path/to/srt-settings.json npm install\"><pre><span class=\"pl-c\"><span class=\"pl-c\">#</span> Run a command in the sandbox</span>\nsrt <span class=\"pl-c1\">echo</span> <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>hello world<span class=\"pl-pds\">\"</span></span>\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> With debug logging</span>\nsrt --debug curl https://example.com\n\n<span class=\"pl-c\"><span class=\"pl-c\">#</span> Specify custom settings file</span>\nsrt --settings /path/to/srt-settings.json npm install</pre></div>\n<p dir=\"auto\">The settings file is optional — with no file at <code>~/.srt-settings.json</code>, <code>srt</code>\nruns with built-in defaults: no network access, no writes outside the default\nwrite paths, and unrestricted reads. A settings file that <em>is</em> there but is\nempty, cannot be read, or does not validate is an error: <code>srt</code> says so and\nexits rather than falling back to those defaults, which are a different\nconfig rather than a weaker one — falling back would drop the file's\n<code>denyRead</code>, <code>allowRead</code> and credential rules along with everything else it\nsaid. The same goes for a file named with <code>--settings</code>, which must also\nexist.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h4 class=\"heading-element\" dir=\"auto\">Updating the config while the command runs: <code>--control-fd</code></h4></div>\n<p dir=\"auto\"><code>--control-fd &lt;fd&gt;</code> reads config updates from a descriptor the caller has\nalready opened, one JSON object per line in the same shape as the settings\nfile. Each line replaces the whole config and is validated against the same\nschema, so a line is a complete config rather than a patch: <code>network</code> and\n<code>filesystem</code> are required, and a key the line leaves out goes back to its\ndefault.</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"# fd 3 is the read end of a pipe the caller writes lines to\nsrt --control-fd 3 -- npm test\"><pre><span class=\"pl-c\"><span class=\"pl-c\">#</span> fd 3 is the read end of a pipe the caller writes lines to</span>\nsrt --control-fd 3 -- npm <span class=\"pl-c1\">test</span></pre></div>\n<p dir=\"auto\">What an accepted line changes once the command is running:</p>\n<ul dir=\"auto\">\n<li>The network lists — <code>network.allowedDomains</code>, <code>deniedDomains</code> (with\n<code>deniedDomainReasons</code>) and <code>deniedResolvedAddresses</code> — take effect on the\nnext connection, on every platform: the proxy consults them per request,\nand the resolved-address check is rebuilt from the same line. So do\n<code>network.mitmProxy</code> and <code>network.tlsTerminate.excludeDomains</code>, which it\nreads per request too.</li>\n<li><code>credentials.sigv4</code> takes effect on the next request, provided srt\nstarted with a <code>credentials</code> block: the signing hook is installed only\nthen, and reads the policies per request rather than capturing them.</li>\n<li>Nothing else changes. The filesystem rules are already in the seatbelt\nprofile, the bubblewrap argv or the Windows ACEs, the credential masks\nwere built when the command was wrapped, and the running proxy servers\ncaptured <code>network.parentProxy</code>, and whether TLS is terminated at all,\nwhen they started.</li>\n<li>On Windows, srt notices a line whose file-access set (<code>filesystem.*</code>\ntogether with <code>credentials.files</code>) differs from the one applied at\nstartup, and says so only under <code>SRT_DEBUG</code>: the ACL grant is\nsession-wide, so the set applied at startup stays in force. The rest of\nthe line is applied as above.</li>\n</ul>\n<p dir=\"auto\">How srt reads the channel, and what it refuses:</p>\n<ul dir=\"auto\">\n<li>The descriptor must be an integer <strong>3 or above</strong> and readable — <code>0</code>-<code>2</code>\nare the standard streams. srt exits with an error instead of running the\ncommand when it cannot read the descriptor it was given, so a dead\nchannel never passes for a live one. A channel that dies before it has\ndelivered a single update takes the command down with it; one that dies\nafter says so and leaves the command running under the config last\napplied.</li>\n<li>A line that is not a valid config is reported on stderr and dropped; the\nprevious config stays in force. The line itself goes to the debug log\nrather than to the terminal, and a blank line is ignored silently.</li>\n<li>srt starts reading only once the sandbox is up, so an update written\nbefore then waits in the channel rather than being lost — and cannot be\noverwritten by the config the sandbox starts with. Such a line may be read\nwhile the command is still being wrapped, and is then the config it is\nwrapped with, filesystem rules included. Whether it is read that early\ndepends on how long the wrap takes (on Linux, a deny glob over a large\ntree is long enough), so a rule the command must start under belongs in\nthe settings file.</li>\n<li>srt <strong>exits with the wrapped command</strong> and does not wait for the writer\nto close the descriptor. End of input is not an error either: the\ncommand keeps running under the config last applied.</li>\n<li>Give srt a <strong>dedicated, read-only end</strong>. srt puts a pipe or socket into\nnon-blocking mode, and that flag lives on the open file description, so\nanything else holding the same description — a shell's <code>exec 3&lt;fifo</code>, a\n<code>pass_fds</code> of a descriptor the parent goes on using — gets <code>EAGAIN</code> from\nits own blocking reads from then on.</li>\n<li>On macOS and Linux the sandboxed command does not get the descriptor: srt\npoints that slot at <code>/dev/null</code> for the command, so nothing inside the\nsandbox can read the updates or write a config of its own. On Windows the\ncommand is spawned with the three standard streams alone, so the control\ndescriptor is not among the descriptors it is handed.</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">As a standalone proxy with an external decider: <code>srt proxy</code></h3></div>\n<p dir=\"auto\"><code>srt proxy</code> (or the single-file <code>srt-proxy</code> executable built by <code>bun run build:srt-proxy</code>) runs only SRT's HTTP proxy, with no sandboxed child, for a host that runs the workload elsewhere. It accepts on a listening socket the host hands in, terminates every CONNECT in-process, and forwards a request only when a separate decider process, reached over another inherited descriptor, allows it. See <a href=\"https://github.com/anthropics/sandbox-runtime/blob/main/docs/srt-proxy.md\">docs/srt-proxy.md</a> for the command line, the decider protocol and the security model.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">As a library</h3></div>\n<div class=\"highlight highlight-source-ts notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"import {\n  SandboxManager,\n  type SandboxRuntimeConfig,\n} from '@anthropic-ai/sandbox-runtime'\nimport { spawn } from 'child_process'\n\n// Define your sandbox configuration\nconst config: SandboxRuntimeConfig = {\n  network: {\n    allowedDomains: ['example.com', 'api.github.com'],\n    deniedDomains: [],\n  },\n  filesystem: {\n    denyRead: ['~/.ssh'],\n    allowWrite: ['.', '/tmp'],\n    denyWrite: ['.env'],\n  },\n}\n\n// Initialize the sandbox (starts proxy servers, etc.)\nawait SandboxManager.initialize(config)\n\n// Wrap a command with sandbox restrictions\nconst sandboxedCommand = await SandboxManager.wrapWithSandbox(\n  'curl https://example.com',\n)\n\n// Execute the sandboxed command\nconst child = spawn(sandboxedCommand, { shell: true, stdio: 'inherit' })\n\n// Handle exit and cleanup after child process completes\nchild.on('exit', async code =&gt; {\n  console.log(`Command exited with code ${code}`)\n  // Cleanup when done (optional, happens automatically on process exit)\n  await SandboxManager.reset()\n})\"><pre><span class=\"pl-k\">import</span> <span class=\"pl-kos\">{</span>\n  <span class=\"pl-v\">SandboxManager</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-k\">type</span> <span class=\"pl-v\">SandboxRuntimeConfig</span><span class=\"pl-kos\">,</span>\n<span class=\"pl-kos\">}</span> <span class=\"pl-k\">from</span> <span class=\"pl-s\">'@anthropic-ai/sandbox-runtime'</span>\n<span class=\"pl-k\">import</span> <span class=\"pl-kos\">{</span> <span class=\"pl-s1\">spawn</span> <span class=\"pl-kos\">}</span> <span class=\"pl-k\">from</span> <span class=\"pl-s\">'child_process'</span>\n\n<span class=\"pl-c\">// Define your sandbox configuration</span>\n<span class=\"pl-k\">const</span> <span class=\"pl-s1\">config</span>: <span class=\"pl-smi\">SandboxRuntimeConfig</span> <span class=\"pl-c1\">=</span> <span class=\"pl-kos\">{</span>\n  <span class=\"pl-c1\">network</span>: <span class=\"pl-kos\">{</span>\n    <span class=\"pl-c1\">allowedDomains</span>: <span class=\"pl-kos\">[</span><span class=\"pl-s\">'example.com'</span><span class=\"pl-kos\">,</span> <span class=\"pl-s\">'api.github.com'</span><span class=\"pl-kos\">]</span><span class=\"pl-kos\">,</span>\n    <span class=\"pl-c1\">deniedDomains</span>: <span class=\"pl-kos\">[</span><span class=\"pl-kos\">]</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-kos\">}</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-c1\">filesystem</span>: <span class=\"pl-kos\">{</span>\n    <span class=\"pl-c1\">denyRead</span>: <span class=\"pl-kos\">[</span><span class=\"pl-s\">'~/.ssh'</span><span class=\"pl-kos\">]</span><span class=\"pl-kos\">,</span>\n    <span class=\"pl-c1\">allowWrite</span>: <span class=\"pl-kos\">[</span><span class=\"pl-s\">'.'</span><span class=\"pl-kos\">,</span> <span class=\"pl-s\">'/tmp'</span><span class=\"pl-kos\">]</span><span class=\"pl-kos\">,</span>\n    <span class=\"pl-c1\">denyWrite</span>: <span class=\"pl-kos\">[</span><span class=\"pl-s\">'.env'</span><span class=\"pl-kos\">]</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-kos\">}</span><span class=\"pl-kos\">,</span>\n<span class=\"pl-kos\">}</span>\n\n<span class=\"pl-c\">// Initialize the sandbox (starts proxy servers, etc.)</span>\n<span class=\"pl-k\">await</span> <span class=\"pl-v\">SandboxManager</span><span class=\"pl-kos\">.</span><span class=\"pl-en\">initialize</span><span class=\"pl-kos\">(</span><span class=\"pl-s1\">config</span><span class=\"pl-kos\">)</span>\n\n<span class=\"pl-c\">// Wrap a command with sandbox restrictions</span>\n<span class=\"pl-k\">const</span> <span class=\"pl-s1\">sandboxedCommand</span> <span class=\"pl-c1\">=</span> <span class=\"pl-k\">await</span> <span class=\"pl-v\">SandboxManager</span><span class=\"pl-kos\">.</span><span class=\"pl-en\">wrapWithSandbox</span><span class=\"pl-kos\">(</span>\n  <span class=\"pl-s\">'curl https://example.com'</span><span class=\"pl-kos\">,</span>\n<span class=\"pl-kos\">)</span>\n\n<span class=\"pl-c\">// Execute the sandboxed command</span>\n<span class=\"pl-k\">const</span> <span class=\"pl-s1\">child</span> <span class=\"pl-c1\">=</span> <span class=\"pl-en\">spawn</span><span class=\"pl-kos\">(</span><span class=\"pl-s1\">sandboxedCommand</span><span class=\"pl-kos\">,</span> <span class=\"pl-kos\">{</span> <span class=\"pl-c1\">shell</span>: <span class=\"pl-c1\">true</span><span class=\"pl-kos\">,</span> <span class=\"pl-c1\">stdio</span>: <span class=\"pl-s\">'inherit'</span> <span class=\"pl-kos\">}</span><span class=\"pl-kos\">)</span>\n\n<span class=\"pl-c\">// Handle exit and cleanup after child process completes</span>\n<span class=\"pl-s1\">child</span><span class=\"pl-kos\">.</span><span class=\"pl-en\">on</span><span class=\"pl-kos\">(</span><span class=\"pl-s\">'exit'</span><span class=\"pl-kos\">,</span> <span class=\"pl-k\">async</span> <span class=\"pl-s1\">code</span> <span class=\"pl-c1\">=&gt;</span> <span class=\"pl-kos\">{</span>\n  <span class=\"pl-smi\">console</span><span class=\"pl-kos\">.</span><span class=\"pl-en\">log</span><span class=\"pl-kos\">(</span><span class=\"pl-s\">`Command exited with code <span class=\"pl-s1\"><span class=\"pl-kos\">${</span><span class=\"pl-s1\">code</span><span class=\"pl-kos\">}</span></span>`</span><span class=\"pl-kos\">)</span>\n  <span class=\"pl-c\">// Cleanup when done (optional, happens automatically on process exit)</span>\n  <span class=\"pl-k\">await</span> <span class=\"pl-v\">SandboxManager</span><span class=\"pl-kos\">.</span><span class=\"pl-en\">reset</span><span class=\"pl-kos\">(</span><span class=\"pl-kos\">)</span>\n<span class=\"pl-kos\">}</span><span class=\"pl-kos\">)</span></pre></div>\n<p dir=\"auto\"><strong>Violation attribution (<code>commandId</code> / <code>commandText</code>).</strong> Violations observed while a wrapped command runs (seatbelt log lines, seccomp events, proxy denies) are stored under an attribution key, and <code>annotateStderrWithSandboxFailures(key, stderr)</code> / <code>getViolationsForCommand(key)</code> look them up by that same key. By default the key is the wrapped string itself. Pass an opaque per-invocation <code>commandId</code> (e.g. a tool-use id) to key by that instead — recommended: keys compare on their first 100 characters, so long commands sharing a prefix would otherwise cross-attribute, and a rerun of the same text would inherit the earlier run's events. If the string you <em>execute</em> is not the command the invocation <em>represents</em> (e.g. you wrap an assembled <code>source &lt;snapshot&gt; &amp;&amp; eval '&lt;cmd&gt;'</code>), also pass <code>commandText: '&lt;cmd&gt;'</code>: it is what <code>ignoreViolations</code> command patterns match against and what each violation reports as its <code>command</code>. A <code>commandId</code> you pass to <code>wrapWithSandbox</code> must be the same non-empty string you then pass to <code>annotateStderrWithSandboxFailures</code> / <code>getViolationsForCommand</code>; an empty one is treated as no <code>commandId</code> at all, so the key is the command.</p>\n<p dir=\"auto\">Only the key is cut to 100 characters. As of v0.0.76 the reported <code>command</code> — and the text <code>ignoreViolations</code> command patterns are matched against — is the whole command for an invocation wrapped without a <code>commandId</code>, not its first 100 characters; a pattern can therefore only suppress more than it did before, never less. An attribution key no invocation of this process registered (the carriers are writable from inside the sandbox) is reported sanitized and cut to that same key length.</p>\n<div class=\"highlight highlight-source-ts notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"const wrapped = await SandboxManager.wrapWithSandbox(\n  assembledCommand, // what actually runs\n  undefined,\n  undefined,\n  undefined,\n  { commandId: invocationId, commandText: rawCommand },\n)\n// ... run it ...\nconst annotated = SandboxManager.annotateStderrWithSandboxFailures(\n  invocationId,\n  stderr,\n)\"><pre><span class=\"pl-k\">const</span> <span class=\"pl-s1\">wrapped</span> <span class=\"pl-c1\">=</span> <span class=\"pl-k\">await</span> <span class=\"pl-v\">SandboxManager</span><span class=\"pl-kos\">.</span><span class=\"pl-en\">wrapWithSandbox</span><span class=\"pl-kos\">(</span>\n  <span class=\"pl-s1\">assembledCommand</span><span class=\"pl-kos\">,</span> <span class=\"pl-c\">// what actually runs</span>\n  <span class=\"pl-c1\">undefined</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-c1\">undefined</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-c1\">undefined</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-kos\">{</span> <span class=\"pl-c1\">commandId</span>: <span class=\"pl-s1\">invocationId</span><span class=\"pl-kos\">,</span> <span class=\"pl-c1\">commandText</span>: <span class=\"pl-s1\">rawCommand</span> <span class=\"pl-kos\">}</span><span class=\"pl-kos\">,</span>\n<span class=\"pl-kos\">)</span>\n<span class=\"pl-c\">// ... run it ...</span>\n<span class=\"pl-k\">const</span> <span class=\"pl-s1\">annotated</span> <span class=\"pl-c1\">=</span> <span class=\"pl-v\">SandboxManager</span><span class=\"pl-kos\">.</span><span class=\"pl-en\">annotateStderrWithSandboxFailures</span><span class=\"pl-kos\">(</span>\n  <span class=\"pl-s1\">invocationId</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-s1\">stderr</span><span class=\"pl-kos\">,</span>\n<span class=\"pl-kos\">)</span></pre></div>\n<p dir=\"auto\"><strong>Asking about a host no rule decides (the ask callback).</strong> The second argument to <code>SandboxManager.initialize</code> is an optional <code>SandboxAskCallback</code>. It is asked about a destination that neither <code>network.deniedDomains</code>, nor <code>network.allowedDomains</code>, nor a per-command allow list (next section) decided, and it is never asked under <code>network.strictAllowlist</code>. Without a callback such a destination is denied. The callback resolves to one of:</p>\n<ul dir=\"auto\">\n<li><code>true</code> - allow the connection. Only the value <code>true</code> allows.</li>\n<li><code>false</code> - deny it. The violation line reports the generic reason <code>user denied</code>.</li>\n<li><code>{ allow: false, reason: '...' }</code> - deny it, and report <code>reason</code> in the violation line in place of the generic text, so that whoever reads the <code>&lt;sandbox_violations&gt;</code> block (a model included) learns why and what to do instead. The sandboxed client reads it too, as the status phrase of the <code>403</code> that answers its CONNECT.</li>\n</ul>\n<p dir=\"auto\">Any other answer denies, whether it is truthy or not, and reports the generic reason. That includes an object that carries a <code>reason</code> without saying <code>allow: false</code>, such as <code>{ allow: true, reason: '...' }</code>: its reason is not reported.</p>\n<p dir=\"auto\">The reason is sanitized before it is stored, the way the rest of a violation line is. Each run of control characters (line breaks and tabs included) or of invisible ones (zero-width characters, the joiner among them, and bidi controls) becomes one space; <code>&lt;</code> and <code>&gt;</code> are removed, so <code>re-run with &lt;host&gt; listed</code> is stored as <code>re-run with host listed</code>; the ends are trimmed. The result is cut to 500 characters, counted as UTF-16 code units the way <code>String.prototype.length</code> counts them. A reason with nothing left after that falls back to <code>user denied</code>. Write it as one line of plain text.</p>\n<p dir=\"auto\"><strong>Behaviour change in the first release after 0.0.79:</strong> the filter used to allow on any truthy answer, so a callback that resolved to a truthy value other than <code>true</code> (<code>1</code>, a string, any object) allowed the connection. It now denies. For the same reason, <code>{ allow: false, reason }</code> returned to an older release would be read there as an allow, because an object is truthy. <code>SandboxManager.askCallbackDenyReason</code> is <code>true</code> on a release that understands the object: check it before returning one, and deny with a plain <code>false</code> where it is absent.</p>\n<div class=\"highlight highlight-source-ts notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"const deny = (reason: string) =&gt;\n  SandboxManager.askCallbackDenyReason\n    ? { allow: false as const, reason }\n    : false\n\nawait SandboxManager.initialize(config, async ({ host, port }) =&gt; {\n  if (await userApproves(host, port)) return true\n  return deny(`${host} was not approved for this session`)\n})\"><pre><span class=\"pl-k\">const</span> <span class=\"pl-en\">deny</span> <span class=\"pl-c1\">=</span> <span class=\"pl-kos\">(</span><span class=\"pl-s1\">reason</span>: <span class=\"pl-smi\">string</span><span class=\"pl-kos\">)</span> <span class=\"pl-c1\">=&gt;</span>\n  <span class=\"pl-v\">SandboxManager</span><span class=\"pl-kos\">.</span><span class=\"pl-c1\">askCallbackDenyReason</span>\n    ? <span class=\"pl-kos\">{</span> <span class=\"pl-c1\">allow</span>: <span class=\"pl-c1\">false</span> <span class=\"pl-k\">as</span> <span class=\"pl-k\">const</span><span class=\"pl-kos\">,</span> reason <span class=\"pl-kos\">}</span>\n    : <span class=\"pl-c1\">false</span>\n\n<span class=\"pl-k\">await</span> <span class=\"pl-v\">SandboxManager</span><span class=\"pl-kos\">.</span><span class=\"pl-en\">initialize</span><span class=\"pl-kos\">(</span><span class=\"pl-s1\">config</span><span class=\"pl-kos\">,</span> <span class=\"pl-k\">async</span> <span class=\"pl-kos\">(</span><span class=\"pl-kos\">{</span> host<span class=\"pl-kos\">,</span> port <span class=\"pl-kos\">}</span><span class=\"pl-kos\">)</span> <span class=\"pl-c1\">=&gt;</span> <span class=\"pl-kos\">{</span>\n  <span class=\"pl-k\">if</span> <span class=\"pl-kos\">(</span><span class=\"pl-k\">await</span> <span class=\"pl-en\">userApproves</span><span class=\"pl-kos\">(</span><span class=\"pl-s1\">host</span><span class=\"pl-kos\">,</span> <span class=\"pl-s1\">port</span><span class=\"pl-kos\">)</span><span class=\"pl-kos\">)</span> <span class=\"pl-k\">return</span> <span class=\"pl-c1\">true</span>\n  <span class=\"pl-k\">return</span> <span class=\"pl-en\">deny</span><span class=\"pl-kos\">(</span><span class=\"pl-s\">`<span class=\"pl-s1\"><span class=\"pl-kos\">${</span><span class=\"pl-s1\">host</span><span class=\"pl-kos\">}</span></span> was not approved for this session`</span><span class=\"pl-kos\">)</span>\n<span class=\"pl-kos\">}</span><span class=\"pl-kos\">)</span></pre></div>\n<p dir=\"auto\"><strong>Per-command network allow lists (<code>registerCommandNetworkLists</code>).</strong> One invocation can carry an allow list of its own, in addition to the configured one, for as long as it runs:</p>\n<div class=\"highlight highlight-source-ts notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"import { randomBytes } from 'node:crypto'\n\n// 128 bits of randomness, 22 characters. See below for why nothing less will do.\nconst commandId = randomBytes(16).toString('base64url')\nconst wrapped = await SandboxManager.wrapWithSandbox(\n  command,\n  undefined,\n  undefined,\n  undefined,\n  { commandId },\n)\n\nSandboxManager.registerCommandNetworkLists(commandId, {\n  allowedDomains: ['registry.example.org', '*.cdn.example.org:443'],\n})\nconst child = spawn(wrapped, { shell: true })\nconst unregister = () =&gt; SandboxManager.unregisterCommandNetworkLists(commandId)\nchild.once('exit', unregister)\nchild.once('error', unregister) // the child never started\"><pre><span class=\"pl-k\">import</span> <span class=\"pl-kos\">{</span> <span class=\"pl-s1\">randomBytes</span> <span class=\"pl-kos\">}</span> <span class=\"pl-k\">from</span> <span class=\"pl-s\">'node:crypto'</span>\n\n<span class=\"pl-c\">// 128 bits of randomness, 22 characters. See below for why nothing less will do.</span>\n<span class=\"pl-k\">const</span> <span class=\"pl-s1\">commandId</span> <span class=\"pl-c1\">=</span> <span class=\"pl-en\">randomBytes</span><span class=\"pl-kos\">(</span><span class=\"pl-c1\">16</span><span class=\"pl-kos\">)</span><span class=\"pl-kos\">.</span><span class=\"pl-en\">toString</span><span class=\"pl-kos\">(</span><span class=\"pl-s\">'base64url'</span><span class=\"pl-kos\">)</span>\n<span class=\"pl-k\">const</span> <span class=\"pl-s1\">wrapped</span> <span class=\"pl-c1\">=</span> <span class=\"pl-k\">await</span> <span class=\"pl-v\">SandboxManager</span><span class=\"pl-kos\">.</span><span class=\"pl-en\">wrapWithSandbox</span><span class=\"pl-kos\">(</span>\n  <span class=\"pl-s1\">command</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-c1\">undefined</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-c1\">undefined</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-c1\">undefined</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-kos\">{</span> commandId <span class=\"pl-kos\">}</span><span class=\"pl-kos\">,</span>\n<span class=\"pl-kos\">)</span>\n\n<span class=\"pl-v\">SandboxManager</span><span class=\"pl-kos\">.</span><span class=\"pl-en\">registerCommandNetworkLists</span><span class=\"pl-kos\">(</span><span class=\"pl-s1\">commandId</span><span class=\"pl-kos\">,</span> <span class=\"pl-kos\">{</span>\n  <span class=\"pl-c1\">allowedDomains</span>: <span class=\"pl-kos\">[</span><span class=\"pl-s\">'registry.example.org'</span><span class=\"pl-kos\">,</span> <span class=\"pl-s\">'*.cdn.example.org:443'</span><span class=\"pl-kos\">]</span><span class=\"pl-kos\">,</span>\n<span class=\"pl-kos\">}</span><span class=\"pl-kos\">)</span>\n<span class=\"pl-k\">const</span> <span class=\"pl-s1\">child</span> <span class=\"pl-c1\">=</span> <span class=\"pl-en\">spawn</span><span class=\"pl-kos\">(</span><span class=\"pl-s1\">wrapped</span><span class=\"pl-kos\">,</span> <span class=\"pl-kos\">{</span> <span class=\"pl-c1\">shell</span>: <span class=\"pl-c1\">true</span> <span class=\"pl-kos\">}</span><span class=\"pl-kos\">)</span>\n<span class=\"pl-k\">const</span> <span class=\"pl-en\">unregister</span> <span class=\"pl-c1\">=</span> <span class=\"pl-kos\">(</span><span class=\"pl-kos\">)</span> <span class=\"pl-c1\">=&gt;</span> <span class=\"pl-v\">SandboxManager</span><span class=\"pl-kos\">.</span><span class=\"pl-en\">unregisterCommandNetworkLists</span><span class=\"pl-kos\">(</span><span class=\"pl-s1\">commandId</span><span class=\"pl-kos\">)</span>\n<span class=\"pl-s1\">child</span><span class=\"pl-kos\">.</span><span class=\"pl-en\">once</span><span class=\"pl-kos\">(</span><span class=\"pl-s\">'exit'</span><span class=\"pl-kos\">,</span> <span class=\"pl-s1\">unregister</span><span class=\"pl-kos\">)</span>\n<span class=\"pl-s1\">child</span><span class=\"pl-kos\">.</span><span class=\"pl-en\">once</span><span class=\"pl-kos\">(</span><span class=\"pl-s\">'error'</span><span class=\"pl-kos\">,</span> <span class=\"pl-s1\">unregister</span><span class=\"pl-kos\">)</span> <span class=\"pl-c\">// the child never started</span></pre></div>\n<p dir=\"auto\">Entries use the grammar and the matcher of <code>network.allowedDomains</code> and get the same validation. <code>registerCommandNetworkLists</code> throws on an invalid entry, and on a <code>commandId</code> shorter than 22 characters (an unpaired surrogate does not count). Registering an id again replaces its list; <code>unregisterCommandNetworkLists</code> is a no-op for an id that has none; <code>reset()</code> removes every registration.</p>\n<p dir=\"auto\">The order of evaluation for a connection is:</p>\n<ol dir=\"auto\">\n<li>a <code>network.deniedDomains</code> match denies;</li>\n<li>a <code>network.allowedDomains</code> match allows;</li>\n<li><code>network.strictAllowlist</code> denies;</li>\n<li>a match in the list registered for the id the connection presents allows;</li>\n<li>the ask callback decides if there is one, and otherwise the connection is denied.</li>\n</ol>\n<p dir=\"auto\">So a per-command entry never overrides a configured <code>deniedDomains</code> entry, and is ignored entirely under <code>strictAllowlist</code>. It never enters <code>network.*</code> either: <code>getConfig()</code> and <code>getNetworkRestrictionConfig()</code> do not show it, and the default <code>injectHosts</code> scope of a masked credential, which is <code>network.allowedDomains</code>, does not grow. A host allowed this way still goes through the resolved-address check when it is dialed, and an IP literal in a per-command list adds no exemption there.</p>\n<p dir=\"auto\">What the id has to be, and what this feature is not: the proxy learns which invocation a connection belongs to from the proxy username, and the username is presented by the client inside the sandbox. The id is therefore the <strong>only</strong> thing binding a connection to an allow list. It <strong>must</strong> be unguessable: at least 128 bits of randomness, never a counter, a timestamp or anything derived from the command. A sandboxed process that presents another live invocation's id gets that invocation's allows, so this is attribution, not a boundary between concurrent commands of one session. Register just before spawning the wrapped command, and unregister when the child exits or never started: a registration that outlives its command widens the window in which its id is worth presenting. As with every attribution key, only the first 100 characters of an id take part. Keep ids ASCII: a list under a non-ASCII id whose encoded form does not fit in the proxy username (255 bytes) registers and never applies.</p>\n<p dir=\"auto\">No list applies while <code>network.httpProxyPort</code> names an external proxy: the wrap gives that proxy no username, so no connection carries an id. <code>registerCommandNetworkLists</code> still succeeds (and says so in one line under <code>SRT_DEBUG</code>), and every connection is decided as if no list existed.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h4 class=\"heading-element\" dir=\"auto\">Available exports</h4></div>\n<div class=\"highlight highlight-source-ts notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"// Main sandbox manager\nexport { SandboxManager } from '@anthropic-ai/sandbox-runtime'\n\n// Violation tracking\nexport { SandboxViolationStore } from '@anthropic-ai/sandbox-runtime'\n\n// TypeScript types\nexport type {\n  SandboxRuntimeConfig,\n  NetworkConfig,\n  FilesystemConfig,\n  IgnoreViolationsConfig,\n  SandboxAskCallback,\n  FsReadRestrictionConfig,\n  FsWriteRestrictionConfig,\n  NetworkRestrictionConfig,\n} from '@anthropic-ai/sandbox-runtime'\"><pre><span class=\"pl-c\">// Main sandbox manager</span>\n<span class=\"pl-k\">export</span> <span class=\"pl-kos\">{</span> <span class=\"pl-v\">SandboxManager</span> <span class=\"pl-kos\">}</span> <span class=\"pl-k\">from</span> <span class=\"pl-s\">'@anthropic-ai/sandbox-runtime'</span>\n\n<span class=\"pl-c\">// Violation tracking</span>\n<span class=\"pl-k\">export</span> <span class=\"pl-kos\">{</span> <span class=\"pl-v\">SandboxViolationStore</span> <span class=\"pl-kos\">}</span> <span class=\"pl-k\">from</span> <span class=\"pl-s\">'@anthropic-ai/sandbox-runtime'</span>\n\n<span class=\"pl-c\">// TypeScript types</span>\n<span class=\"pl-k\">export</span> <span class=\"pl-k\">type</span> <span class=\"pl-kos\">{</span>\n  <span class=\"pl-v\">SandboxRuntimeConfig</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-v\">NetworkConfig</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-v\">FilesystemConfig</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-v\">IgnoreViolationsConfig</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-v\">SandboxAskCallback</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-v\">FsReadRestrictionConfig</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-v\">FsWriteRestrictionConfig</span><span class=\"pl-kos\">,</span>\n  <span class=\"pl-v\">NetworkRestrictionConfig</span><span class=\"pl-kos\">,</span>\n<span class=\"pl-kos\">}</span> <span class=\"pl-k\">from</span> <span class=\"pl-s\">'@anthropic-ai/sandbox-runtime'</span></pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Configuration</h2></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Settings File Location</h3></div>\n<p dir=\"auto\">By default, the sandbox runtime looks for configuration at <code>~/.srt-settings.json</code>. You can specify a custom path using the <code>--settings</code> flag:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"srt --settings /path/to/srt-settings.json &lt;command&gt;\"><pre>srt --settings /path/to/srt-settings.json <span class=\"pl-k\">&lt;</span>command<span class=\"pl-k\">&gt;</span></pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Complete Configuration Example</h3></div>\n<div class=\"highlight highlight-source-json notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"{\n  &quot;network&quot;: {\n    &quot;allowedDomains&quot;: [\n      &quot;github.com&quot;,\n      &quot;*.github.com&quot;,\n      &quot;lfs.github.com&quot;,\n      &quot;api.github.com&quot;,\n      &quot;npmjs.org&quot;,\n      &quot;*.npmjs.org&quot;\n    ],\n    &quot;deniedDomains&quot;: [&quot;malicious.com&quot;],\n    &quot;allowUnixSockets&quot;: [&quot;/var/run/docker.sock&quot;],\n    &quot;allowLocalBinding&quot;: false\n  },\n  &quot;filesystem&quot;: {\n    &quot;denyRead&quot;: [&quot;~/.ssh&quot;],\n    &quot;allowRead&quot;: [],\n    &quot;allowWrite&quot;: [&quot;.&quot;, &quot;src/&quot;, &quot;test/&quot;, &quot;/tmp&quot;],\n    &quot;denyWrite&quot;: [&quot;.env&quot;, &quot;config/production.json&quot;]\n  },\n  &quot;ignoreViolations&quot;: {\n    &quot;*&quot;: [&quot;/usr/bin&quot;, &quot;/System&quot;],\n    &quot;git push&quot;: [&quot;/usr/bin/nc&quot;],\n    &quot;npm&quot;: [&quot;/private/tmp&quot;]\n  },\n  &quot;enableWeakerNestedSandbox&quot;: false,\n  &quot;allowNestedUserNamespaces&quot;: false,\n  &quot;enableWeakerNetworkIsolation&quot;: false,\n  &quot;allowAppleEvents&quot;: false\n}\"><pre>{\n  <span class=\"pl-ent\">\"network\"</span>: {\n    <span class=\"pl-ent\">\"allowedDomains\"</span>: [\n      <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>github.com<span class=\"pl-pds\">\"</span></span>,\n      <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>*.github.com<span class=\"pl-pds\">\"</span></span>,\n      <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>lfs.github.com<span class=\"pl-pds\">\"</span></span>,\n      <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>api.github.com<span class=\"pl-pds\">\"</span></span>,\n      <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>npmjs.org<span class=\"pl-pds\">\"</span></span>,\n      <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>*.npmjs.org<span class=\"pl-pds\">\"</span></span>\n    ],\n    <span class=\"pl-ent\">\"deniedDomains\"</span>: [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>malicious.com<span class=\"pl-pds\">\"</span></span>],\n    <span class=\"pl-ent\">\"allowUnixSockets\"</span>: [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>/var/run/docker.sock<span class=\"pl-pds\">\"</span></span>],\n    <span class=\"pl-ent\">\"allowLocalBinding\"</span>: <span class=\"pl-c1\">false</span>\n  },\n  <span class=\"pl-ent\">\"filesystem\"</span>: {\n    <span class=\"pl-ent\">\"denyRead\"</span>: [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>~/.ssh<span class=\"pl-pds\">\"</span></span>],\n    <span class=\"pl-ent\">\"allowRead\"</span>: [],\n    <span class=\"pl-ent\">\"allowWrite\"</span>: [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>.<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>src/<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>test/<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>/tmp<span class=\"pl-pds\">\"</span></span>],\n    <span class=\"pl-ent\">\"denyWrite\"</span>: [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>.env<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>config/production.json<span class=\"pl-pds\">\"</span></span>]\n  },\n  <span class=\"pl-ent\">\"ignoreViolations\"</span>: {\n    <span class=\"pl-ent\">\"*\"</span>: [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>/usr/bin<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>/System<span class=\"pl-pds\">\"</span></span>],\n    <span class=\"pl-ent\">\"git push\"</span>: [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>/usr/bin/nc<span class=\"pl-pds\">\"</span></span>],\n    <span class=\"pl-ent\">\"npm\"</span>: [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>/private/tmp<span class=\"pl-pds\">\"</span></span>]\n  },\n  <span class=\"pl-ent\">\"enableWeakerNestedSandbox\"</span>: <span class=\"pl-c1\">false</span>,\n  <span class=\"pl-ent\">\"allowNestedUserNamespaces\"</span>: <span class=\"pl-c1\">false</span>,\n  <span class=\"pl-ent\">\"enableWeakerNetworkIsolation\"</span>: <span class=\"pl-c1\">false</span>,\n  <span class=\"pl-ent\">\"allowAppleEvents\"</span>: <span class=\"pl-c1\">false</span>\n}</pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h3 class=\"heading-element\" dir=\"auto\">Configuration Options</h3></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h4 class=\"heading-element\" dir=\"auto\">Network Configuration</h4></div>\n<p dir=\"auto\">Uses an <strong>allow-only pattern</strong> - all network access is denied by default.</p>\n<ul dir=\"auto\">\n<li><code>network.allowedDomains</code> - Array of allowed domains (supports wildcards like <code>*.example.com</code>). Empty array = no network access. An optional <code>:port</code> suffix (<code>api.example.com:443</code>, <code>*.example.com:8443</code>) restricts an entry to that destination port; entries without a port match any port.\n<ul dir=\"auto\">\n<li>IPv6 literals must be bracketed, RFC 3986-style: <code>[::1]</code>, <code>[2001:db8::1]:443</code>. An unbracketed multi-colon entry is rejected as ambiguous (<code>2001:db8::1:443</code> is itself a valid address).</li>\n</ul>\n</li>\n<li><code>network.deniedDomains</code> - Array of denied domains (checked first, takes precedence over allowedDomains). Same <code>:port</code> suffix, and a bare <code>*</code> (or <code>*:22</code>) is accepted for deny-all.</li>\n<li><code>network.deniedDomainReasons</code> - Optional map from a <code>deniedDomains</code> entry (matched by exact string) to a model-facing reason that appears in the <code>&lt;sandbox_violations&gt;</code> line when that entry denies a connection — say what is blocked and the sanctioned alternative (e.g. <code>{\"github.com:22\": \"SSH pushes to GitHub are blocked; use an https:// remote\"}</code>). Entries without a reason report a generic one. For SSH destinations (port 22), the reason is also delivered in-band: an SSH client tunneled through a no-auth SOCKS ProxyCommand (e.g. BSD <code>nc -X 5</code>) receives a pre-key-exchange SSH disconnect whose description is the reason, which OpenSSH prints verbatim — keep such reasons under ~400 ASCII characters, imperative first, since OpenSSH truncates and escapes non-ASCII. A client that does authenticate, as the <code>GIT_SSH_COMMAND</code> srt injects does, gets the reason on any port as the status phrase of the <code>403</code> that answers its CONNECT, which is what that command, and many an HTTP client, prints. There it is cleaned and cut as in the violation line, and every non-ASCII character becomes <code>?</code>, since clients disagree on how to read one in a status line.</li>\n<li><code>network.allowRead</code>, <code>allowWrite</code>, <code>askRead</code>, <code>askWrite</code>, <code>denyRead</code>, <code>denyWrite</code> - Rules on requests, see below.</li>\n<li><code>network.allowLocalBinding</code> - Let sandboxed commands use local ports directly (boolean, default: false). macOS: bind and accept on any local port, and connect to <code>localhost</code> on any port. Windows: connect to loopback addresses on any TCP or UDP port; it is part of the machine-wide install, see <a href=\"#local-servers-on-windows\">Local servers on Windows</a>. Linux: ignored — the sandbox has its own network namespace, whose loopback is always usable and is not the host's.</li>\n<li><code>network.allowLocalPorts</code> - macOS only: ports on <code>localhost</code> that sandboxed commands may connect to directly (e.g. <code>[5432]</code>). Grants no binding or accepting. What listens there runs outside the sandbox, so a local proxy on such a port carries traffic past the allowlist.</li>\n</ul>\n<p dir=\"auto\"><strong>Resolved-address check.</strong> The allow/deny lists match by <em>name</em>, but whoever controls a permitted name's DNS (or any label under a permitted wildcard) controls what it resolves to. So before dialing an allowed <strong>hostname</strong> directly, the proxy resolves it once, drops any address in a denied set, and connects to a surviving address (the address that passed the check is the one dialed — there is no second lookup). If nothing survives, the connection is refused like any other policy denial: HTTP/CONNECT get <code>403</code> (<code>X-Proxy-Error: blocked-by-sandbox-runtime</code>, the reason in the body and, for a CONNECT, as the status phrase), SOCKS gets \"connection not allowed by ruleset\", and a <code>deny network-outbound host:port (resolved to a loopback address)</code> line — naming the class of address (loopback, link-local, this host's, cloud metadata, deny-listed, listed, …), not the address itself, which only the debug log carries — is recorded in the violation store.</p>\n<p dir=\"auto\">The denied set is: loopback (<code>127.0.0.0/8</code>, <code>::1</code>), unspecified (<code>0.0.0.0/8</code>, <code>::</code>), link-local (<code>169.254.0.0/16</code>, <code>fe80::/10</code>), multicast (<code>224.0.0.0/4</code>, <code>ff00::/8</code>), broadcast, the cloud instance-metadata / platform endpoints that live outside link-local (<code>100.100.100.200</code>, <code>168.63.129.16</code>, <code>192.0.0.192</code>, <code>fd00:ec2::/32</code>, <code>fd20:ce::254</code>, <code>fd00:c1::a9fe:a9fe</code>, <code>fd00:42::42</code>), every address currently assigned to one of this host's own network interfaces (a service bound to <code>0.0.0.0</code> answers on the LAN or global address exactly as it does on loopback), every IP literal listed in <code>deniedDomains</code> (honouring its <code>:port</code> if it has one), and anything in <code>deniedResolvedAddresses</code>. IPv4 entries also match the IPv6 forms that carry an IPv4 address — IPv4-mapped, IPv4-compatible and IPv4-translated addresses, the NAT64 well-known prefix (<code>64:ff9b::/96</code>) and 6to4 (<code>2002::/16</code>) are judged by the IPv4 address they embed. The local-use NAT64 prefix <code>64:ff9b:1::/48</code> and network-specific prefixes are not decoded — their layout (RFC 6052 allows the IPv4 in several positions) can't be recognised from the address alone; on such a network, list the prefix's translations of the ranges you deny (e.g. <code>&lt;prefix&gt;::a00:0/104</code> for <code>10.0.0.0/8</code>). Addresses that reach this host without being assigned to it — a cloud instance's 1:1-NAT public address, a router port-forward, a container or VM host-gateway alias — are not covered automatically; list them in <code>deniedResolvedAddresses</code>.</p>\n<p dir=\"auto\">What the check leaves alone: allowlist entries that <strong>are</strong> IP literals (allow-listing <code>127.0.0.1:3000</code> is an explicit choice) — and, by the same token, a hostname may resolve to an otherwise-denied address when that IP literal (on that port) is itself in <code>allowedDomains</code>, since reaching it by name grants nothing the literal entry does not (an IP literal in <code>deniedDomains</code> still wins, exactly as it does for a literal request). So a dev setup where <code>myapp.test</code> maps to a local server via <code>/etc/hosts</code> allow-lists <code>[\"myapp.test\", \"127.0.0.1:3000\"]</code>; there is no separate carve-out list. <code>localhost</code> and names under <code>.localhost</code> resolve to loopback (or an allow-listed literal) and nothing else. The check is not evaluated for connections routed through <code>parentProxy</code> (including one picked up from <code>HTTP_PROXY</code> / <code>HTTPS_PROXY</code> in srt's own environment) or <code>mitmProxy</code> — that hop resolves the name and owns its own address policy — and it only governs what the proxy dials: on macOS, <code>allowLocalBinding</code> separately lets the sandboxed process connect to loopback ports without going through the proxy at all.</p>\n<ul dir=\"auto\">\n<li><code>network.deniedResolvedAddresses</code> - Extra IP addresses / CIDR ranges (IPv4 or IPv6, unbracketed, any port) that allowed hostnames must not resolve to. Private-use space is not denied by default because allow-listing an intranet hostname is legitimate; list it here when allow-listed names must stay out of it, e.g. <code>[\"10.0.0.0/8\", \"172.16.0.0/12\", \"192.168.0.0/16\", \"100.64.0.0/10\", \"fc00::/7\"]</code>. List IPv4 and IPv6 ranges separately — an IPv6 range broad enough to cover the IPv4-mapped block (<code>::ffff:0:0/96</code>), such as <code>::/0</code>, matches IPv4 answers on some runtimes but not others, so do not rely on it to deny IPv4.</li>\n</ul>\n<p dir=\"auto\"><strong>TLS termination</strong> (<code>network.tlsTerminate</code>, experimental): when set, HTTPS CONNECTs are terminated in-process so SRT can see (and filter, via <code>network.filterRequest</code>) the decrypted requests. The sandboxed process is pointed at a trust bundle containing the MITM CA (<code>caCertPath</code>/<code>caKeyPath</code>, or an ephemeral CA if omitted) plus the host's regular roots, so proxy-minted certificates and real upstream certificates both verify. It needs Node, or Bun 1.4 or later; on an older Bun, <code>SandboxManager.initialize</code> throws. See <a href=\"#tls-termination\">TLS Termination</a> for how it works, its limits, and what changed from the per-tunnel listener it replaced.</p>\n<ul dir=\"auto\">\n<li><code>network.tlsTerminate.excludeDomains</code> - Domain patterns (same syntax as <code>allowedDomains</code>) that are <strong>not</strong> terminated. Matching CONNECTs are tunnelled opaquely instead: they are still subject to the domain allowlist, but the client inside the sandbox completes its own TLS handshake with the real upstream, and <code>filterRequest</code> / credential injection do not apply to their HTTPS traffic. Use this for the two cases TLS termination fundamentally breaks:\n<ul dir=\"auto\">\n<li><strong>mTLS upstreams</strong> - only the in-sandbox client holds the client certificate, so the proxy cannot re-originate the connection on its behalf.</li>\n<li><strong>Certificate-pinning clients</strong> - clients that verify the upstream's identity themselves (custom CAs, SAN pinning) and reject the MITM certificate.</li>\n</ul>\n</li>\n<li><code>network.tlsTerminate.extraCaCertPaths</code> - Paths to PEM CA certificate files appended to that trust bundle, after the MITM CA and the host's regular roots. Excluded (non-terminated) hosts are verified by the client inside the sandbox, and the trust env vars SRT sets (<code>SSL_CERT_FILE</code>, <code>GIT_SSL_CAINFO</code>, ...) <em>replace</em> each tool's own trust configuration, so a site-local root (e.g. an internal mTLS CA) must be in the bundle or those hosts can never be verified. Only the <code>CERTIFICATE</code> blocks of each file are copied into the bundle (anything else, e.g. a private key in a combined PEM, is never exposed to the sandbox); files that are missing, unreadable, or contain no PEM <code>CERTIFICATE</code> block are skipped, so it is safe to list paths that exist on only some hosts.</li>\n<li><code>network.tlsTerminate.maxTunnels</code> - At most this many CONNECT tunnels are TLS-terminated at once (integer, 1 to 65536, default 256). Past it a CONNECT is answered <code>503</code> with <code>X-Proxy-Error: too-many-tunnels</code>, and the refusal is recorded as a violation, once per command until half the slots are free again. A tunnel holds its slot from its CONNECT until it closes, so idle keep-alive tunnels count until they are <a href=\"#tls-termination\">closed</a>. The slot is taken before the client's first bytes are seen, so at the cap a non-TLS CONNECT (such as SSH) to a host that would be terminated is refused too; one that turns out not to carry TLS frees its slot. Hosts in <code>excludeDomains</code> do not count.</li>\n<li><code>network.tlsTerminate.handshakeTimeoutMs</code> - A tunnel to be terminated must finish its TLS handshake within this many milliseconds of its CONNECT (integer, 100 to 600000, default 10000), or it is closed and its slot freed. A CONNECT whose client sends nothing is closed at the deadline too. A tunnel past its handshake is never timed out by it.</li>\n</ul>\n<p dir=\"auto\">These two are read at each CONNECT, so <code>updateConfig</code> changes them for the tunnels that follow.</p>\n<div class=\"highlight highlight-source-json notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"{\n  &quot;network&quot;: {\n    &quot;allowedDomains&quot;: [&quot;*.example.com&quot;, &quot;internal-mtls.example.net&quot;],\n    &quot;deniedDomains&quot;: [],\n    &quot;tlsTerminate&quot;: {\n      &quot;excludeDomains&quot;: [&quot;internal-mtls.example.net&quot;],\n      &quot;extraCaCertPaths&quot;: [&quot;/etc/internal-mtls-roots.pem&quot;]\n    }\n  }\n}\"><pre>{\n  <span class=\"pl-ent\">\"network\"</span>: {\n    <span class=\"pl-ent\">\"allowedDomains\"</span>: [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>*.example.com<span class=\"pl-pds\">\"</span></span>, <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>internal-mtls.example.net<span class=\"pl-pds\">\"</span></span>],\n    <span class=\"pl-ent\">\"deniedDomains\"</span>: [],\n    <span class=\"pl-ent\">\"tlsTerminate\"</span>: {\n      <span class=\"pl-ent\">\"excludeDomains\"</span>: [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>internal-mtls.example.net<span class=\"pl-pds\">\"</span></span>],\n      <span class=\"pl-ent\">\"extraCaCertPaths\"</span>: [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>/etc/internal-mtls-roots.pem<span class=\"pl-pds\">\"</span></span>]\n    }\n  }\n}</pre></div>\n<p dir=\"auto\"><strong>Rules on requests.</strong> These lists are named and written like the filesystem's. A read is a <code>GET</code> or <code>HEAD</code> request with no body, and anything else is a write. A write gets an answer too, so <code>allowWrite</code> covers reads, and <code>askRead</code> and <code>denyRead</code> cover writes.</p>\n<div class=\"highlight highlight-source-json notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"{\n  &quot;network&quot;: {\n    &quot;allowedDomains&quot;: [],\n    &quot;deniedDomains&quot;: [],\n    &quot;tlsTerminate&quot;: {},\n    &quot;allowRead&quot;: [&quot;docs.example.com&quot;],\n    &quot;allowWrite&quot;: [&quot;git.example.com&quot;],\n    &quot;denyWrite&quot;: [\n      &quot;git.example.com/admin&quot;,\n      {\n        &quot;path&quot;: &quot;git.example.com/**/git-receive-pack&quot;,\n        &quot;unless&quot;: [&quot;git.example.com/my-org&quot;],\n        &quot;reason&quot;: &quot;Push to my-org only&quot;\n      }\n    ]\n  }\n}\"><pre>{\n  <span class=\"pl-ent\">\"network\"</span>: {\n    <span class=\"pl-ent\">\"allowedDomains\"</span>: [],\n    <span class=\"pl-ent\">\"deniedDomains\"</span>: [],\n    <span class=\"pl-ent\">\"tlsTerminate\"</span>: {},\n    <span class=\"pl-ent\">\"allowRead\"</span>: [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>docs.example.com<span class=\"pl-pds\">\"</span></span>],\n    <span class=\"pl-ent\">\"allowWrite\"</span>: [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>git.example.com<span class=\"pl-pds\">\"</span></span>],\n    <span class=\"pl-ent\">\"denyWrite\"</span>: [\n      <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>git.example.com/admin<span class=\"pl-pds\">\"</span></span>,\n      {\n        <span class=\"pl-ent\">\"path\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>git.example.com/**/git-receive-pack<span class=\"pl-pds\">\"</span></span>,\n        <span class=\"pl-ent\">\"unless\"</span>: [<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>git.example.com/my-org<span class=\"pl-pds\">\"</span></span>],\n        <span class=\"pl-ent\">\"reason\"</span>: <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>Push to my-org only<span class=\"pl-pds\">\"</span></span>\n      }\n    ]\n  }\n}</pre></div>\n<ul dir=\"auto\">\n<li>An entry is a host as in <code>allowedDomains</code>, then an optional path with the filesystem's globs. In the ask and deny lists a host takes <code>*</code> anywhere (<code>*-upload.example.com</code>), and a <code>*</code> in the path matches <code>/</code> too, as a segment can hold <code>%2F</code>. The path is matched decoded, in any letter case and without the query. An entry covers what is under it, except a glob in an allow list or in <code>unless</code>, which matches exactly.</li>\n<li>A deny beats an ask, and an ask beats an allow. Unlike for files, <code>allowRead</code> doesn't reopen <code>denyRead</code>: exceptions go in <code>unless</code>.</li>\n<li>A host in <code>allowRead</code> or <code>allowWrite</code> needs no <code>allowedDomains</code> entry, but masked credentials still go by <code>allowedDomains</code>. A request to it that neither list covers is asked about, whatever <code>allowedDomains</code> says.</li>\n<li>A host whose requests a rule has to read is refused unless <code>tlsTerminate</code> was set when the proxy started and <code>excludeDomains</code> leaves the host out. A tunnel to it that hides the requests, such as SSH or SOCKS, is asked about, or refused where a deny rule names the host.</li>\n<li>Library consumers answer what is asked with <code>network.ruleCallbacks.ask</code>, and judge an entry's <code>when</code> with <code>ruleCallbacks.holds</code>. Without them, both are refused.</li>\n</ul>\n<p dir=\"auto\"><strong>Request rewriting</strong> (with <code>network.filterRequest</code>, set by library consumers): an allow decision may also carry header edits (<code>removeHeaders</code>, <code>setHeaders</code>) and an <code>onResponse</code> observer, and a deny decision may choose its status (403 by default). These options are read when the proxy starts; <code>updateConfig</code> does not change them.</p>\n<ul dir=\"auto\">\n<li><code>network.allowPlaintextHeaderSet</code> - Let an allow decision set headers on plain-HTTP requests. Off by default: a header set there would travel in cleartext, so while it is off an allow decision that carries <code>setHeaders</code> is refused with 403, and nothing is forwarded, for every request the proxy receives in cleartext (an absolute <code>https://</code> URI included). An allow without <code>setHeaders</code> is unaffected and removals always apply. The callback's second argument reports <code>scheme: 'http'</code> for these requests.</li>\n<li><code>network.stripResponseHeaders</code> - Response headers never passed back to the sandboxed client, matched case-insensitively with <code>-</code>, <code>_</code> and <code>.</code> folded (e.g. <code>[\"set-cookie\"]</code>).</li>\n<li><code>network.refuseOpaqueTunnels</code> - Refuse every tunnel <code>filterRequest</code> cannot see into: an HTTP CONNECT that would not be TLS-terminated or carries no TLS, and every SOCKS CONNECT. Requires <code>tlsTerminate</code> to serve HTTPS at all, and stops CONNECT-carried SSH (such as <code>GIT_SSH_COMMAND</code>) through the proxy. Refusals are recorded as violations.</li>\n<li><code>network.requireHostMatch</code> - Answer 421 to a request whose Host header, TLS server name or absolute-form authority does not name the host and port it is sent to, before <code>filterRequest</code> is asked. Refusals are recorded as violations.</li>\n<li><code>network.ambiguousRequestTarget</code> - What becomes of a request whose target is ambiguous: normalised (dot segments and <code>%2e</code> resolved, <code>\\</code> in the path read as <code>/</code>, a run of leading slashes collapsed to one) it names another path than as the client spelled it. Upstreams differ in how they read such a spelling, so a policy that judged one reading can be got around through another.\n<ul dir=\"auto\">\n<li><code>\"refuse\"</code> (default) - Answered 400 with <code>X-Proxy-Error: ambiguous-request-target</code> before <code>filterRequest</code> is asked. Nothing is forwarded, and the refusal is recorded as a violation.</li>\n<li><code>\"asSpelled\"</code> - Forwarded as the client spelled it. The caller takes on that its <code>filterRequest</code> holds for every reading an upstream may make of the spelling: <code>/public/../admin</code> is <code>/admin</code> to one that resolves it, <code>/admin/../public/x</code> is under <code>/admin/</code> to one that does not, and <code>/a\\b/../admin</code>, normalised <code>/a/admin</code>, is <code>/admin</code> to one that keeps the <code>\\</code>. Needs Node, or Bun 1.4 or later: an older Bun's HTTP client resolves dot segments on the way out.</li>\n<li><code>\"normalize\"</code> - Forwarded normalised. A signature that covers the path no longer verifies (or, where the proxy re-signs for a masked AWS credential, is valid for the other path), and an upstream that takes the path literally, such as an object store where <code>a/../b</code> is a key, acts on another resource than the client named.</li>\n</ul>\n</li>\n</ul>\n<p dir=\"auto\">While <code>filterRequest</code> is set, on plain HTTP and inside a terminated tunnel, the target goes upstream byte for byte as the client spelled it, without a fragment (except under <code>\"normalize\"</code>), and the callback's second argument carries both forms, <code>requestTarget</code> as spelled and <code>normalizedRequestTarget</code>, and <code>requestTargetIsAmbiguous</code>: under <code>\"asSpelled\"</code> a callback can refuse an ambiguous target itself, for the hosts and with the status it chooses. <code>request.url</code> is a parsed URL, so, as in earlier releases, its path has dot segments already resolved and is not the spelling. Not ambiguous, and forwarded as spelled: <code>//</code> after the first segment, <code>%2F</code>, <code>;</code> parameters, dots in the query, a character the URL parser would only escape (<code>{</code>, <code>\"</code>, <code>'</code>), and an empty query. A byte outside ASCII, which only Bun's listener for plain HTTP lets through, is percent-encoded in <code>requestTarget</code> and on the wire, as in earlier releases. A <code>#</code> and what follows it are cut off first, in every mode: a fragment is no part of a request target, but some clients leave it in the absolute form they send a proxy, and upstreams differ in what they make of one. So the callback, a signature, the upstream and a violation line all get the target without it; <code>%23</code> is data and stays.</p>\n<p dir=\"auto\">Answered 400 in every mode, and recorded as a violation: a target that is not origin form, an absolute <code>http(s)</code> URI, or <code>*</code> for <code>OPTIONS</code>; and one with bytes that are not UTF-8, which the runtime has replaced by the time the proxy reads them. So is, inside a terminated tunnel and with or without <code>filterRequest</code>, a request the runtime's own HTTP parser refuses, which ends the tunnel: a raw byte outside ASCII in the target (<code>/café</code> has to be sent as <code>/caf%C3%A9</code>), a space, a malformed header.</p>\n<p dir=\"auto\">While <code>filterRequest</code> is set, <code>TRACE</code> and <code>TRACK</code> requests are answered 405 before it is asked, on plain HTTP and inside a terminated tunnel, because their response would echo a header the decision set back to the client. Node's and Bun 1.4's HTTP parsers already answer <code>TRACK</code> 400 before the proxy sees it; under Bun 1.3 the connection is closed without an answer. Refusals are recorded as violations.</p>\n<p dir=\"auto\"><strong>Unix Socket Settings</strong> (platform-specific behavior):</p>\n<markdown-accessiblity-table><table>\n<thead>\n<tr>\n<th>Setting</th>\n<th>macOS</th>\n<th>Linux</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td><code>allowUnixSockets: string[]</code></td>\n<td>Allowlist of socket paths</td>\n<td><em>Ignored</em> (seccomp can't filter by path)</td>\n</tr>\n<tr>\n<td><code>allowAllUnixSockets: boolean</code></td>\n<td>Allow all sockets</td>\n<td>Disable seccomp blocking</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>\n<p dir=\"auto\">Unix sockets are <strong>blocked by default</strong> on both platforms.</p>\n<ul dir=\"auto\">\n<li><strong>macOS</strong>: Use <code>allowUnixSockets</code> to allow specific paths (e.g., <code>[\"/var/run/docker.sock\"]</code>), or <code>allowAllUnixSockets: true</code> to allow all.</li>\n<li><strong>Linux</strong>: Blocking uses seccomp filters (x64/arm64 only). If seccomp isn't available, sockets are unrestricted and a warning is shown. Use <code>allowAllUnixSockets: true</code> to explicitly disable blocking.</li>\n</ul>\n<div class=\"markdown-heading\" dir=\"auto\"><h4 class=\"heading-element\" dir=\"auto\">Filesystem Configuration</h4></div>\n<p dir=\"auto\">Uses two different patterns:</p>\n<p dir=\"auto\"><strong>Read restrictions</strong> (deny-then-allow pattern) - all reads allowed by default:</p>\n<ul dir=\"auto\">\n<li><code>filesystem.denyRead</code> - Array of paths to deny read access. Empty array = full read access.</li>\n<li><code>filesystem.allowRead</code> - Array of paths to re-allow read access within denied regions (takes precedence over denyRead). <strong>Note:</strong> this is the opposite of write, where <code>denyWrite</code> takes precedence over <code>allowWrite</code>.</li>\n</ul>\n<p dir=\"auto\"><strong>Write restrictions</strong> (allow-only pattern) - all writes denied by default:</p>\n<ul dir=\"auto\">\n<li><code>filesystem.allowWrite</code> - Array of paths to allow write access. Empty array = no write access.</li>\n<li><code>filesystem.denyWrite</code> - Array of paths to deny write access within allowed paths (takes precedence over allowWrite)</li>\n</ul>\n<p dir=\"auto\">A few paths are writable without being listed: the child's stdio and <code>/tmp/claude</code>, and as a convenience <code>~/.npm/_logs</code> and <code>~/.claude/debug</code>. Those two home directories are dropped when a <code>denyRead</code> entry covers them (and kept when an <code>allowRead</code> entry beneath that deny re-opens them), so list them in <code>allowWrite</code> if you want them writable under a home read-deny.</p>\n<p dir=\"auto\"><strong>Path Syntax (macOS):</strong></p>\n<p dir=\"auto\">Paths support git-style glob patterns on macOS, similar to <code>.gitignore</code> syntax:</p>\n<ul dir=\"auto\">\n<li><code>*</code> - Matches any characters except <code>/</code> (e.g., <code>*.ts</code> matches <code>foo.ts</code> but not <code>foo/bar.ts</code>)</li>\n<li><code>**</code> - Matches any characters including <code>/</code> (e.g., <code>src/**/*.ts</code> matches all <code>.ts</code> files in <code>src/</code>)</li>\n<li><code>?</code> - Matches any single character except <code>/</code> (e.g., <code>file?.txt</code> matches <code>file1.txt</code>)</li>\n<li><code>[abc]</code> - Matches any character in the set (e.g., <code>file[0-9].txt</code> matches <code>file3.txt</code>). Whatever stands between the brackets is a member, a <code>*</code> or a <code>?</code> too (<code>[*]</code> matches a <code>*</code> in a name). Brackets that spell no set, because a range in them runs backwards (<code>[user-id]</code>, <code>backup[2024-01-15]</code>) or there is nothing in them (<code>list[].ts</code>), are the text they are, on every platform; the rest of the entry is still a pattern (<code>app/**/[user-id]/*.env</code>)</li>\n</ul>\n<p dir=\"auto\">Examples:</p>\n<ul dir=\"auto\">\n<li><code>\"allowWrite\": [\"src/\"]</code> - Allow write to entire <code>src/</code> directory</li>\n<li><code>\"allowWrite\": [\"src/**/*.ts\"]</code> - Allow write to all <code>.ts</code> files in <code>src/</code> and subdirectories</li>\n<li><code>\"denyRead\": [\"~/.ssh\"]</code> - Deny read to SSH directory</li>\n<li><code>\"denyRead\": [\"/Users\"], \"allowRead\": [\".\"]</code> - Deny read to all of <code>/Users</code>, but re-allow the current directory</li>\n<li><code>\"denyWrite\": [\".env\"]</code> - Deny write to <code>.env</code> file (even if current directory is allowed)</li>\n</ul>\n<p dir=\"auto\"><strong>Path Syntax (Linux):</strong></p>\n<p dir=\"auto\">bubblewrap binds concrete paths, so glob support is narrower than on macOS:</p>\n<ul dir=\"auto\">\n<li><code>allowWrite</code> / <code>denyWrite</code> take literal paths. A trailing <code>/**</code> is dropped (<code>src/**</code> means <code>src</code>); any other glob pattern there is skipped, unless the entry is also the name of a path that exists (see \"All platforms\" below), and then that path is what is applied.</li>\n<li><code>denyRead</code> / <code>allowRead</code> accept the same glob syntax as macOS, expanded to the entries that exist when the command is wrapped, so a file that appears later is not covered. The pattern needs a literal directory to start from (a relative pattern starts at the current directory): one with a wildcard in its first path component, such as <code>/**/*.pem</code> or <code>/opt*/keys/**</code>, is skipped on Linux. <strong>A skipped pattern hides nothing</strong>: as a <code>denyRead</code>, or as the path of a <code>mode: \"deny\"</code> credential file, it leaves every file it matches readable. <code>SandboxManager.getLinuxGlobPatternWarnings()</code> returns each such entry as configured, after the write patterns above, for the embedder to show; the only other sign is a line under <code>SRT_DEBUG</code>. Only directories the pattern can match beneath are listed (<code>certs/*.pem</code> lists <code>certs</code> alone).</li>\n<li>A directory matched by a <code>denyRead</code> pattern ending in <code>/**</code> that holds at least one entry when the command is wrapped becomes one tmpfs mount, like a directory listed in <code>denyRead</code> literally: inside the sandbox it is an EMPTY WRITABLE directory, so a command that used to write through a read-denied <code>build/</code> still writes, into the tmpfs, and loses that output when the command exits. A file added to the directory on the host afterwards is hidden too. A matched directory that is empty when the command is wrapped gets no mount (a matched symlink to a directory always gets one, on the directory it leads to). An <code>allowRead</code> beneath a mounted directory is bound back over the tmpfs, but each entry beneath it that the pattern matches keeps its own mask: under a <code>/**</code> pattern that is every entry there, so only what is created beneath the <code>allowRead</code> later is readable.</li>\n<li>A directory the expansion cannot list is denied as a whole, and nothing is bound back beneath the mount that hides it, <code>allowRead</code> and <code>allowWrite</code> paths included: what the pattern matches under them cannot be found. So is an entry that may be a directory for all the expansion can learn: one the file system lists without a type and that cannot be looked at either. A <code>denyRead</code> entry that cannot be inspected (its parent directory is readable but not searchable, say), or that leads to <code>/</code>, hides the nearest directory above it instead, in the same way.</li>\n<li>Symlinked directories are descended. A directory is listed once for each way the pattern can carry on beneath it, however many links lead to it, so the cost of the expansion follows the size of the tree and the length of the pattern, not the number or length of the names its links offer; what is found through a link is reported, and denied, where it really is. A link that leads back up the tree (to the directory holding it or above, or to the pattern's starting directory or above) is not descended. A <code>**</code> written against other text (<code>**.pem</code>, <code>a**/x</code>) and a bracket expression that can match <code>/</code> span directories as they do on macOS, through symlinked directories too. Every <code>denyRead</code> mount goes where the path really is (bubblewrap 0.12 and later refuse to mount on a symlink), so an entry reached through a symlink is denied under every name that leads to it; a link back up the tree is not descended, and denies what it reaches only when it is itself a match, which denies all of it, as a literal deny of the link would. A link that resolves to nothing is skipped. A link whose target cannot be looked at (a directory above the target is not searchable, say) is not followed: when the pattern would continue through it rather than match it, nothing is denied for it and what lies behind it is not masked. A link of that kind that is itself a match is still denied, under its own spelling. <code>allowRead</code> globs are not expanded through symlinks: they match the link itself.</li>\n<li>An <code>allowRead</code> or <code>allowWrite</code> path is bound back over a denied directory only where it really is, so no directory shows under a second name inside the sandbox.</li>\n<li><code>denyRead: [\"/\"]</code> denies each directory in <code>/</code> (<code>/proc</code>, <code>/dev</code> and <code>/sys</code> aside); a symlink there (<code>/bin</code>, <code>/lib</code> on a usr-merged system) gets no mount of its own, because what it leads to is denied together with the directory that holds it.</li>\n</ul>\n<p dir=\"auto\">Examples:</p>\n<ul dir=\"auto\">\n<li><code>\"allowWrite\": [\"src/\"]</code> - Allow write to <code>src/</code> directory</li>\n<li><code>\"denyRead\": [\"/home/user/.ssh\"]</code> - Deny read to SSH directory</li>\n<li><code>\"denyRead\": [\"**/build/**\"]</code> - Deny read to every <code>build/</code> directory under the current directory</li>\n<li><code>\"denyRead\": [\"/home\"], \"allowRead\": [\".\"]</code> - Deny read to all of <code>/home</code>, but re-allow the current directory</li>\n</ul>\n<p dir=\"auto\"><strong>All platforms:</strong></p>\n<ul dir=\"auto\">\n<li>Paths can be absolute (e.g., <code>/home/user/.ssh</code>) or relative to the current working directory (e.g., <code>./src</code>)</li>\n<li><code>~</code> expands to the user's home directory</li>\n<li>A deny glob must not end in a separator: the separator becomes part of the compiled pattern, so the pattern can match no path. <code>denyRead</code>, <code>denyWrite</code> and a <code>mode: \"deny\"</code> credential file reject such an entry at config validation — write <code>/data/*</code>, or add a <code>**</code> segment to match at any depth.</li>\n<li>A directory may have <code>*</code>, <code>?</code>, <code>[</code> or <code>]</code> in its name (<code>[WIP] project</code>, <code>notes (draft?)</code>). An entry with those characters is read as a pattern, as described above, and <strong>also</strong> as the path it spells when the part of it that holds those characters exists on disk. With a folder <code>/work/[WIP] project</code> there, <code>/work/[WIP] project/keep</code> is both the pattern and the path, and <code>/work/[WIP] project/**/.env</code> is both the pattern and the pattern <code>**/.env</code> beneath that folder. A deny covers every reading and an allow allows every reading. What exists is looked at when the command is wrapped (on Windows, at <code>initialize()</code>), so a folder created later counts from the next command on (on Windows, from the next <code>initialize()</code>). For a deny, a symbolic link of that name counts as existing, and so does a path that cannot be looked at, whatever the entry: beneath a directory that cannot be searched when the command is wrapped, an ordinary pattern such as <code>/locked/*.pem</code> is also taken for the path it spells, and denied like any path there that cannot be looked at. For an allow the path has to be there as itself: if any component, from the first one with such a character on, is a symbolic link, the entry is a pattern only.</li>\n<li>A <code>*</code> or <code>?</code> in a folder's name also matches itself as a pattern, and so do a <code>[</code> or <code>]</code> without its partner and brackets that spell no set, so inside <code>build*</code>, <code>notes (draft?)</code> or <code>[user-id]</code> the pattern reading of an entry finds the path too. That shows in a deny ending in <code>/**</code>: it is applied as the pattern it is, under which on Linux every entry beneath the directory keeps its own mask (see above) and an <code>allowRead</code> beneath it opens only what is created later. Write such a deny without the <code>/**</code>.</li>\n<li>To name a path and nothing else, write <code>{ \"path\": \"/work/*.env\", \"literal\": true }</code> in place of the string. Such an entry is never a pattern, whether or not the path exists, so it can deny a file that is not there yet in a folder that is not there yet. <code>~</code> and relative paths are resolved as for a string, symbolic links are followed as for any path without such characters (a marked allow has no check for them), and a <code>/**</code> at the end is part of the name. <code>denyRead</code>, <code>allowRead</code>, <code>allowWrite</code> and <code>denyWrite</code> take this form; <code>credentials.files</code> does not. An object without <code>\"literal\": true</code>, or with any other key, is rejected.</li>\n<li>Not covered: on Linux, <code>allowWrite</code> and <code>denyWrite</code> still take no patterns, so a pattern beneath such a folder is skipped there, and <code>getLinuxGlobPatternWarnings()</code> still names every write entry with those characters that is not marked, and every read entry whose pattern is skipped, whether or not it is applied as a path. On Linux, a <code>denyRead</code> for a path that does not exist when the command is wrapped hides nothing in that command, marked or not. On Linux, the violation monitor takes its lists at <code>initialize()</code>: a folder created later counts for the commands wrapped after it, and the monitor does not learn of it. On macOS, an allow that is also the name of a path allows everything beneath that path, as any name does, where its pattern allows only what it matches: under <code>allowWrite: [\"/work/*\"]</code> a command can create a folder named <code>*</code> in <code>/work</code>, or rename one to that, and from the next command on write everything in it (under <code>allowRead</code>, read everything in it, whatever a <code>denyRead</code> pattern covers there). On Windows, <code>*</code> and <code>?</code> cannot be part of a name, so a marked path that holds one is skipped, and a UNC pattern is read as a pattern only, because finding out what exists would mean asking the share.</li>\n<li>For embedders: the four lists of <code>SandboxRuntimeConfig</code> are of type <code>FilesystemPathEntry[]</code>, which is <code>(string | { path: string; literal: true })[]</code>, and <code>getConfig()</code> gives entries back in the form they were given. Code that reads an entry as a string stops compiling; <code>typeof entry === 'string' ? entry : entry.path</code> is its path. Three things change without a compile error. A list joined into text prints <code>[object Object]</code> for a marked entry. <code>getFsReadConfig()</code> and <code>getFsWriteConfig()</code> carry marked entries in <code>literalDenyOnly</code>, <code>literalAllowWithinDeny</code>, <code>literalA\n<p>(README truncated)</p>",
+  "contributorCount": 39,
+  "punchCard": [
+    {
+      "day": 0,
+      "hour": 0,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 1,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 2,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 3,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 4,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 5,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 6,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 7,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 8,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 9,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 10,
+      "commits": 3
+    },
+    {
+      "day": 0,
+      "hour": 11,
+      "commits": 1
+    },
+    {
+      "day": 0,
+      "hour": 12,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 13,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 14,
+      "commits": 3
+    },
+    {
+      "day": 0,
+      "hour": 15,
+      "commits": 2
+    },
+    {
+      "day": 0,
+      "hour": 16,
+      "commits": 2
+    },
+    {
+      "day": 0,
+      "hour": 17,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 18,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 19,
+      "commits": 3
+    },
+    {
+      "day": 0,
+      "hour": 20,
+      "commits": 1
+    },
+    {
+      "day": 0,
+      "hour": 21,
+      "commits": 0
+    },
+    {
+      "day": 0,
+      "hour": 22,
+      "commits": 3
+    },
+    {
+      "day": 0,
+      "hour": 23,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 0,
+      "commits": 1
+    },
+    {
+      "day": 1,
+      "hour": 1,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 2,
+      "commits": 1
+    },
+    {
+      "day": 1,
+      "hour": 3,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 4,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 5,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 6,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 7,
+      "commits": 1
+    },
+    {
+      "day": 1,
+      "hour": 8,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 9,
+      "commits": 2
+    },
+    {
+      "day": 1,
+      "hour": 10,
+      "commits": 6
+    },
+    {
+      "day": 1,
+      "hour": 11,
+      "commits": 9
+    },
+    {
+      "day": 1,
+      "hour": 12,
+      "commits": 0
+    },
+    {
+      "day": 1,
+      "hour": 13,
+      "commits": 6
+    },
+    {
+      "day": 1,
+      "hour": 14,
+      "commits": 5
+    },
+    {
+      "day": 1,
+      "hour": 15,
+      "commits": 15
+    },
+    {
+      "day": 1,
+      "hour": 16,
+      "commits": 10
+    },
+    {
+      "day": 1,
+      "hour": 17,
+      "commits": 11
+    },
+    {
+      "day": 1,
+      "hour": 18,
+      "commits": 18
+    },
+    {
+      "day": 1,
+      "hour": 19,
+      "commits": 7
+    },
+    {
+      "day": 1,
+      "hour": 20,
+      "commits": 5
+    },
+    {
+      "day": 1,
+      "hour": 21,
+      "commits": 8
+    },
+    {
+      "day": 1,
+      "hour": 22,
+      "commits": 1
+    },
+    {
+      "day": 1,
+      "hour": 23,
+      "commits": 8
+    },
+    {
+      "day": 2,
+      "hour": 0,
+      "commits": 1
+    },
+    {
+      "day": 2,
+      "hour": 1,
+      "commits": 1
+    },
+    {
+      "day": 2,
+      "hour": 2,
+      "commits": 13
+    },
+    {
+      "day": 2,
+      "hour": 3,
+      "commits": 22
+    },
+    {
+      "day": 2,
+      "hour": 4,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 5,
+      "commits": 1
+    },
+    {
+      "day": 2,
+      "hour": 6,
+      "commits": 1
+    },
+    {
+      "day": 2,
+      "hour": 7,
+      "commits": 0
+    },
+    {
+      "day": 2,
+      "hour": 8,
+      "commits": 4
+    },
+    {
+      "day": 2,
+      "hour": 9,
+      "commits": 3
+    },
+    {
+      "day": 2,
+      "hour": 10,
+      "commits": 3
+    },
+    {
+      "day": 2,
+      "hour": 11,
+      "commits": 3
+    },
+    {
+      "day": 2,
+      "hour": 12,
+      "commits": 9
+    },
+    {
+      "day": 2,
+      "hour": 13,
+      "commits": 14
+    },
+    {
+      "day": 2,
+      "hour": 14,
+      "commits": 5
+    },
+    {
+      "day": 2,
+      "hour": 15,
+      "commits": 9
+    },
+    {
+      "day": 2,
+      "hour": 16,
+      "commits": 11
+    },
+    {
+      "day": 2,
+      "hour": 17,
+      "commits": 15
+    },
+    {
+      "day": 2,
+      "hour": 18,
+      "commits": 11
+    },
+    {
+      "day": 2,
+      "hour": 19,
+      "commits": 8
+    },
+    {
+      "day": 2,
+      "hour": 20,
+      "commits": 6
+    },
+    {
+      "day": 2,
+      "hour": 21,
+      "commits": 9
+    },
+    {
+      "day": 2,
+      "hour": 22,
+      "commits": 6
+    },
+    {
+      "day": 2,
+      "hour": 23,
+      "commits": 3
+    },
+    {
+      "day": 3,
+      "hour": 0,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 1,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 2,
+      "commits": 4
+    },
+    {
+      "day": 3,
+      "hour": 3,
+      "commits": 3
+    },
+    {
+      "day": 3,
+      "hour": 4,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 5,
+      "commits": 0
+    },
+    {
+      "day": 3,
+      "hour": 6,
+      "commits": 1
+    },
+    {
+      "day": 3,
+      "hour": 7,
+      "commits": 4
+    },
+    {
+      "day": 3,
+      "hour": 8,
+      "commits": 6
+    },
+    {
+      "day": 3,
+      "hour": 9,
+      "commits": 3
+    },
+    {
+      "day": 3,
+      "hour": 10,
+      "commits": 3
+    },
+    {
+      "day": 3,
+      "hour": 11,
+      "commits": 4
+    },
+    {
+      "day": 3,
+      "hour": 12,
+      "commits": 1
+    },
+    {
+      "day": 3,
+      "hour": 13,
+      "commits": 4
+    },
+    {
+      "day": 3,
+      "hour": 14,
+      "commits": 6
+    },
+    {
+      "day": 3,
+      "hour": 15,
+      "commits": 5
+    },
+    {
+      "day": 3,
+      "hour": 16,
+      "commits": 21
+    },
+    {
+      "day": 3,
+      "hour": 17,
+      "commits": 18
+    },
+    {
+      "day": 3,
+      "hour": 18,
+      "commits": 8
+    },
+    {
+      "day": 3,
+      "hour": 19,
+      "commits": 1
+    },
+    {
+      "day": 3,
+      "hour": 20,
+      "commits": 3
+    },
+    {
+      "day": 3,
+      "hour": 21,
+      "commits": 5
+    },
+    {
+      "day": 3,
+      "hour": 22,
+      "commits": 12
+    },
+    {
+      "day": 3,
+      "hour": 23,
+      "commits": 13
+    },
+    {
+      "day": 4,
+      "hour": 0,
+      "commits": 8
+    },
+    {
+      "day": 4,
+      "hour": 1,
+      "commits": 3
+    },
+    {
+      "day": 4,
+      "hour": 2,
+      "commits": 5
+    },
+    {
+      "day": 4,
+      "hour": 3,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 4,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 5,
+      "commits": 1
+    },
+    {
+      "day": 4,
+      "hour": 6,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 7,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 8,
+      "commits": 1
+    },
+    {
+      "day": 4,
+      "hour": 9,
+      "commits": 0
+    },
+    {
+      "day": 4,
+      "hour": 10,
+      "commits": 4
+    },
+    {
+      "day": 4,
+      "hour": 11,
+      "commits": 1
+    },
+    {
+      "day": 4,
+      "hour": 12,
+      "commits": 10
+    },
+    {
+      "day": 4,
+      "hour": 13,
+      "commits": 3
+    },
+    {
+      "day": 4,
+      "hour": 14,
+      "commits": 11
+    },
+    {
+      "day": 4,
+      "hour": 15,
+      "commits": 31
+    },
+    {
+      "day": 4,
+      "hour": 16,
+      "commits": 9
+    },
+    {
+      "day": 4,
+      "hour": 17,
+      "commits": 16
+    },
+    {
+      "day": 4,
+      "hour": 18,
+      "commits": 12
+    },
+    {
+      "day": 4,
+      "hour": 19,
+      "commits": 5
+    },
+    {
+      "day": 4,
+      "hour": 20,
+      "commits": 9
+    },
+    {
+      "day": 4,
+      "hour": 21,
+      "commits": 5
+    },
+    {
+      "day": 4,
+      "hour": 22,
+      "commits": 4
+    },
+    {
+      "day": 4,
+      "hour": 23,
+      "commits": 4
+    },
+    {
+      "day": 5,
+      "hour": 0,
+      "commits": 1
+    },
+    {
+      "day": 5,
+      "hour": 1,
+      "commits": 3
+    },
+    {
+      "day": 5,
+      "hour": 2,
+      "commits": 8
+    },
+    {
+      "day": 5,
+      "hour": 3,
+      "commits": 5
+    },
+    {
+      "day": 5,
+      "hour": 4,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 5,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 6,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 7,
+      "commits": 2
+    },
+    {
+      "day": 5,
+      "hour": 8,
+      "commits": 1
+    },
+    {
+      "day": 5,
+      "hour": 9,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 10,
+      "commits": 3
+    },
+    {
+      "day": 5,
+      "hour": 11,
+      "commits": 3
+    },
+    {
+      "day": 5,
+      "hour": 12,
+      "commits": 2
+    },
+    {
+      "day": 5,
+      "hour": 13,
+      "commits": 5
+    },
+    {
+      "day": 5,
+      "hour": 14,
+      "commits": 3
+    },
+    {
+      "day": 5,
+      "hour": 15,
+      "commits": 13
+    },
+    {
+      "day": 5,
+      "hour": 16,
+      "commits": 8
+    },
+    {
+      "day": 5,
+      "hour": 17,
+      "commits": 12
+    },
+    {
+      "day": 5,
+      "hour": 18,
+      "commits": 10
+    },
+    {
+      "day": 5,
+      "hour": 19,
+      "commits": 6
+    },
+    {
+      "day": 5,
+      "hour": 20,
+      "commits": 9
+    },
+    {
+      "day": 5,
+      "hour": 21,
+      "commits": 3
+    },
+    {
+      "day": 5,
+      "hour": 22,
+      "commits": 0
+    },
+    {
+      "day": 5,
+      "hour": 23,
+      "commits": 6
+    },
+    {
+      "day": 6,
+      "hour": 0,
+      "commits": 1
+    },
+    {
+      "day": 6,
+      "hour": 1,
+      "commits": 1
+    },
+    {
+      "day": 6,
+      "hour": 2,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 3,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 4,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 5,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 6,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 7,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 8,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 9,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 10,
+      "commits": 4
+    },
+    {
+      "day": 6,
+      "hour": 11,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 12,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 13,
+      "commits": 1
+    },
+    {
+      "day": 6,
+      "hour": 14,
+      "commits": 2
+    },
+    {
+      "day": 6,
+      "hour": 15,
+      "commits": 3
+    },
+    {
+      "day": 6,
+      "hour": 16,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 17,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 18,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 19,
+      "commits": 4
+    },
+    {
+      "day": 6,
+      "hour": 20,
+      "commits": 6
+    },
+    {
+      "day": 6,
+      "hour": 21,
+      "commits": 1
+    },
+    {
+      "day": 6,
+      "hour": 22,
+      "commits": 0
+    },
+    {
+      "day": 6,
+      "hour": 23,
+      "commits": 0
+    }
+  ],
+  "commitActivity": [
+    {
+      "week": "2025-12-28",
+      "commits": 0
+    },
+    {
+      "week": "2026-01-04",
+      "commits": 7
+    },
+    {
+      "week": "2026-01-11",
+      "commits": 9
+    },
+    {
+      "week": "2026-01-18",
+      "commits": 10
+    },
+    {
+      "week": "2026-01-25",
+      "commits": 0
+    },
+    {
+      "week": "2026-02-01",
+      "commits": 12
+    },
+    {
+      "week": "2026-02-08",
+      "commits": 6
+    },
+    {
+      "week": "2026-02-15",
+      "commits": 3
+    },
+    {
+      "week": "2026-02-22",
+      "commits": 2
+    },
+    {
+      "week": "2026-03-01",
+      "commits": 0
+    },
+    {
+      "week": "2026-03-08",
+      "commits": 8
+    },
+    {
+      "week": "2026-03-15",
+      "commits": 0
+    },
+    {
+      "week": "2026-03-22",
+      "commits": 2
+    },
+    {
+      "week": "2026-03-29",
+      "commits": 14
+    },
+    {
+      "week": "2026-04-05",
+      "commits": 0
+    },
+    {
+      "week": "2026-04-12",
+      "commits": 0
+    },
+    {
+      "week": "2026-04-19",
+      "commits": 0
+    },
+    {
+      "week": "2026-04-26",
+      "commits": 1
+    },
+    {
+      "week": "2026-05-03",
+      "commits": 25
+    },
+    {
+      "week": "2026-05-10",
+      "commits": 2
+    },
+    {
+      "week": "2026-05-17",
+      "commits": 14
+    },
+    {
+      "week": "2026-05-24",
+      "commits": 19
+    },
+    {
+      "week": "2026-05-31",
+      "commits": 6
+    },
+    {
+      "week": "2026-06-07",
+      "commits": 6
+    },
+    {
+      "week": "2026-06-14",
+      "commits": 17
+    },
+    {
+      "week": "2026-06-21",
+      "commits": 102
+    },
+    {
+      "week": "2026-06-28",
+      "commits": 49
+    },
+    {
+      "week": "2026-07-05",
+      "commits": 23
+    },
+    {
+      "week": "2026-07-12",
+      "commits": 23
+    },
+    {
+      "week": "2026-07-19",
+      "commits": 15
+    },
+    {
+      "week": "2026-07-26",
+      "commits": 0
+    },
+    {
+      "week": "2026-08-02",
+      "commits": 23
+    },
+    {
+      "week": "2026-08-09",
+      "commits": 10
+    },
+    {
+      "week": "2026-08-16",
+      "commits": 3
+    },
+    {
+      "week": "2026-08-23",
+      "commits": 2
+    },
+    {
+      "week": "2026-08-30",
+      "commits": 7
+    },
+    {
+      "week": "2026-09-06",
+      "commits": 23
+    },
+    {
+      "week": "2026-09-13",
+      "commits": 21
+    },
+    {
+      "week": "2026-09-20",
+      "commits": 10
+    },
+    {
+      "week": "2026-09-27",
+      "commits": 26
+    },
+    {
+      "week": "2026-10-04",
+      "commits": 31
+    },
+    {
+      "week": "2026-10-11",
+      "commits": 24
+    },
+    {
+      "week": "2026-10-18",
+      "commits": 12
+    },
+    {
+      "week": "2026-10-25",
+      "commits": 0
+    },
+    {
+      "week": "2026-11-01",
+      "commits": 2
+    },
+    {
+      "week": "2026-11-08",
+      "commits": 6
+    },
+    {
+      "week": "2026-11-15",
+      "commits": 0
+    },
+    {
+      "week": "2026-11-22",
+      "commits": 0
+    },
+    {
+      "week": "2026-11-29",
+      "commits": 0
+    },
+    {
+      "week": "2026-12-06",
+      "commits": 0
+    },
+    {
+      "week": "2026-12-13",
+      "commits": 7
+    },
+    {
+      "week": "2026-12-20",
+      "commits": 1
+    }
+  ],
+  "contributionDays": [
+    {
+      "date": "2025-12-28",
+      "count": 0
+    },
+    {
+      "date": "2025-12-29",
+      "count": 0
+    },
+    {
+      "date": "2025-12-30",
+      "count": 0
+    },
+    {
+      "date": "2025-12-31",
+      "count": 0
+    },
+    {
+      "date": "2026-01-01",
+      "count": 0
+    },
+    {
+      "date": "2026-01-02",
+      "count": 0
+    },
+    {
+      "date": "2026-01-03",
+      "count": 0
+    },
+    {
+      "date": "2026-01-04",
+      "count": 0
+    },
+    {
+      "date": "2026-01-05",
+      "count": 0
+    },
+    {
+      "date": "2026-01-06",
+      "count": 3
+    },
+    {
+      "date": "2026-01-07",
+      "count": 3
+    },
+    {
+      "date": "2026-01-08",
+      "count": 1
+    },
+    {
+      "date": "2026-01-09",
+      "count": 0
+    },
+    {
+      "date": "2026-01-10",
+      "count": 0
+    },
+    {
+      "date": "2026-01-11",
+      "count": 0
+    },
+    {
+      "date": "2026-01-12",
+      "count": 0
+    },
+    {
+      "date": "2026-01-13",
+      "count": 4
+    },
+    {
+      "date": "2026-01-14",
+      "count": 5
+    },
+    {
+      "date": "2026-01-15",
+      "count": 0
+    },
+    {
+      "date": "2026-01-16",
+      "count": 0
+    },
+    {
+      "date": "2026-01-17",
+      "count": 0
+    },
+    {
+      "date": "2026-01-18",
+      "count": 0
+    },
+    {
+      "date": "2026-01-19",
+      "count": 0
+    },
+    {
+      "date": "2026-01-20",
+      "count": 3
+    },
+    {
+      "date": "2026-01-21",
+      "count": 0
+    },
+    {
+      "date": "2026-01-22",
+      "count": 6
+    },
+    {
+      "date": "2026-01-23",
+      "count": 1
+    },
+    {
+      "date": "2026-01-24",
+      "count": 0
+    },
+    {
+      "date": "2026-01-25",
+      "count": 0
+    },
+    {
+      "date": "2026-01-26",
+      "count": 0
+    },
+    {
+      "date": "2026-01-27",
+      "count": 0
+    },
+    {
+      "date": "2026-01-28",
+      "count": 0
+    },
+    {
+      "date": "2026-01-29",
+      "count": 0
+    },
+    {
+      "date": "2026-01-30",
+      "count": 0
+    },
+    {
+      "date": "2026-01-31",
+      "count": 0
+    },
+    {
+      "date": "2026-02-01",
+      "count": 0
+    },
+    {
+      "date": "2026-02-02",
+      "count": 5
+    },
+    {
+      "date": "2026-02-03",
+      "count": 1
+    },
+    {
+      "date": "2026-02-04",
+      "count": 3
+    },
+    {
+      "date": "2026-02-05",
+      "count": 3
+    },
+    {
+      "date": "2026-02-06",
+      "count": 0
+    },
+    {
+      "date": "2026-02-07",
+      "count": 0
+    },
+    {
+      "date": "2026-02-08",
+      "count": 2
+    },
+    {
+      "date": "2026-02-09",
+      "count": 2
+    },
+    {
+      "date": "2026-02-10",
+      "count": 2
+    },
+    {
+      "date": "2026-02-11",
+      "count": 0
+    },
+    {
+      "date": "2026-02-12",
+      "count": 0
+    },
+    {
+      "date": "2026-02-13",
+      "count": 0
+    },
+    {
+      "date": "2026-02-14",
+      "count": 0
+    },
+    {
+      "date": "2026-02-15",
+      "count": 0
+    },
+    {
+      "date": "2026-02-16",
+      "count": 0
+    },
+    {
+      "date": "2026-02-17",
+      "count": 0
+    },
+    {
+      "date": "2026-02-18",
+      "count": 1
+    },
+    {
+      "date": "2026-02-19",
+      "count": 2
+    },
+    {
+      "date": "2026-02-20",
+      "count": 0
+    },
+    {
+      "date": "2026-02-21",
+      "count": 0
+    },
+    {
+      "date": "2026-02-22",
+      "count": 0
+    },
+    {
+      "date": "2026-02-23",
+      "count": 0
+    },
+    {
+      "date": "2026-02-24",
+      "count": 0
+    },
+    {
+      "date": "2026-02-25",
+      "count": 2
+    },
+    {
+      "date": "2026-02-26",
+      "count": 0
+    },
+    {
+      "date": "2026-02-27",
+      "count": 0
+    },
+    {
+      "date": "2026-02-28",
+      "count": 0
+    },
+    {
+      "date": "2026-03-01",
+      "count": 0
+    },
+    {
+      "date": "2026-03-02",
+      "count": 0
+    },
+    {
+      "date": "2026-03-03",
+      "count": 0
+    },
+    {
+      "date": "2026-03-04",
+      "count": 0
+    },
+    {
+      "date": "2026-03-05",
+      "count": 0
+    },
+    {
+      "date": "2026-03-06",
+      "count": 0
+    },
+    {
+      "date": "2026-03-07",
+      "count": 0
+    },
+    {
+      "date": "2026-03-08",
+      "count": 4
+    },
+    {
+      "date": "2026-03-09",
+      "count": 2
+    },
+    {
+      "date": "2026-03-10",
+      "count": 0
+    },
+    {
+      "date": "2026-03-11",
+      "count": 0
+    },
+    {
+      "date": "2026-03-12",
+      "count": 2
+    },
+    {
+      "date": "2026-03-13",
+      "count": 0
+    },
+    {
+      "date": "2026-03-14",
+      "count": 0
+    },
+    {
+      "date": "2026-03-15",
+      "count": 0
+    },
+    {
+      "date": "2026-03-16",
+      "count": 0
+    },
+    {
+      "date": "2026-03-17",
+      "count": 0
+    },
+    {
+      "date": "2026-03-18",
+      "count": 0
+    },
+    {
+      "date": "2026-03-19",
+      "count": 0
+    },
+    {
+      "date": "2026-03-20",
+      "count": 0
+    },
+    {
+      "date": "2026-03-21",
+      "count": 0
+    },
+    {
+      "date": "2026-03-22",
+      "count": 0
+    },
+    {
+      "date": "2026-03-23",
+      "count": 1
+    },
+    {
+      "date": "2026-03-24",
+      "count": 0
+    },
+    {
+      "date": "2026-03-25",
+      "count": 0
+    },
+    {
+      "date": "2026-03-26",
+      "count": 0
+    },
+    {
+      "date": "2026-03-27",
+      "count": 1
+    },
+    {
+      "date": "2026-03-28",
+      "count": 0
+    },
+    {
+      "date": "2026-03-29",
+      "count": 0
+    },
+    {
+      "date": "2026-03-30",
+      "count": 4
+    },
+    {
+      "date": "2026-03-31",
+      "count": 5
+    },
+    {
+      "date": "2026-04-01",
+      "count": 0
+    },
+    {
+      "date": "2026-04-02",
+      "count": 5
+    },
+    {
+      "date": "2026-04-03",
+      "count": 0
+    },
+    {
+      "date": "2026-04-04",
+      "count": 0
+    },
+    {
+      "date": "2026-04-05",
+      "count": 0
+    },
+    {
+      "date": "2026-04-06",
+      "count": 0
+    },
+    {
+      "date": "2026-04-07",
+      "count": 0
+    },
+    {
+      "date": "2026-04-08",
+      "count": 0
+    },
+    {
+      "date": "2026-04-09",
+      "count": 0
+    },
+    {
+      "date": "2026-04-10",
+      "count": 0
+    },
+    {
+      "date": "2026-04-11",
+      "count": 0
+    },
+    {
+      "date": "2026-04-12",
+      "count": 0
+    },
+    {
+      "date": "2026-04-13",
+      "count": 0
+    },
+    {
+      "date": "2026-04-14",
+      "count": 0
+    },
+    {
+      "date": "2026-04-15",
+      "count": 0
+    },
+    {
+      "date": "2026-04-16",
+      "count": 0
+    },
+    {
+      "date": "2026-04-17",
+      "count": 0
+    },
+    {
+      "date": "2026-04-18",
+      "count": 0
+    },
+    {
+      "date": "2026-04-19",
+      "count": 0
+    },
+    {
+      "date": "2026-04-20",
+      "count": 0
+    },
+    {
+      "date": "2026-04-21",
+      "count": 0
+    },
+    {
+      "date": "2026-04-22",
+      "count": 0
+    },
+    {
+      "date": "2026-04-23",
+      "count": 0
+    },
+    {
+      "date": "2026-04-24",
+      "count": 0
+    },
+    {
+      "date": "2026-04-25",
+      "count": 0
+    },
+    {
+      "date": "2026-04-26",
+      "count": 0
+    },
+    {
+      "date": "2026-04-27",
+      "count": 0
+    },
+    {
+      "date": "2026-04-28",
+      "count": 0
+    },
+    {
+      "date": "2026-04-29",
+      "count": 1
+    },
+    {
+      "date": "2026-04-30",
+      "count": 0
+    },
+    {
+      "date": "2026-05-01",
+      "count": 0
+    },
+    {
+      "date": "2026-05-02",
+      "count": 0
+    },
+    {
+      "date": "2026-05-03",
+      "count": 0
+    },
+    {
+      "date": "2026-05-04",
+      "count": 0
+    },
+    {
+      "date": "2026-05-05",
+      "count": 13
+    },
+    {
+      "date": "2026-05-06",
+      "count": 1
+    },
+    {
+      "date": "2026-05-07",
+      "count": 10
+    },
+    {
+      "date": "2026-05-08",
+      "count": 1
+    },
+    {
+      "date": "2026-05-09",
+      "count": 0
+    },
+    {
+      "date": "2026-05-10",
+      "count": 0
+    },
+    {
+      "date": "2026-05-11",
+      "count": 2
+    },
+    {
+      "date": "2026-05-12",
+      "count": 0
+    },
+    {
+      "date": "2026-05-13",
+      "count": 0
+    },
+    {
+      "date": "2026-05-14",
+      "count": 0
+    },
+    {
+      "date": "2026-05-15",
+      "count": 0
+    },
+    {
+      "date": "2026-05-16",
+      "count": 0
+    },
+    {
+      "date": "2026-05-17",
+      "count": 0
+    },
+    {
+      "date": "2026-05-18",
+      "count": 1
+    },
+    {
+      "date": "2026-05-19",
+      "count": 0
+    },
+    {
+      "date": "2026-05-20",
+      "count": 0
+    },
+    {
+      "date": "2026-05-21",
+      "count": 0
+    },
+    {
+      "date": "2026-05-22",
+      "count": 12
+    },
+    {
+      "date": "2026-05-23",
+      "count": 1
+    },
+    {
+      "date": "2026-05-24",
+      "count": 0
+    },
+    {
+      "date": "2026-05-25",
+      "count": 0
+    },
+    {
+      "date": "2026-05-26",
+      "count": 2
+    },
+    {
+      "date": "2026-05-27",
+      "count": 2
+    },
+    {
+      "date": "2026-05-28",
+      "count": 4
+    },
+    {
+      "date": "2026-05-29",
+      "count": 11
+    },
+    {
+      "date": "2026-05-30",
+      "count": 0
+    },
+    {
+      "date": "2026-05-31",
+      "count": 0
+    },
+    {
+      "date": "2026-06-01",
+      "count": 1
+    },
+    {
+      "date": "2026-06-02",
+      "count": 0
+    },
+    {
+      "date": "2026-06-03",
+      "count": 2
+    },
+    {
+      "date": "2026-06-04",
+      "count": 3
+    },
+    {
+      "date": "2026-06-05",
+      "count": 0
+    },
+    {
+      "date": "2026-06-06",
+      "count": 0
+    },
+    {
+      "date": "2026-06-07",
+      "count": 0
+    },
+    {
+      "date": "2026-06-08",
+      "count": 0
+    },
+    {
+      "date": "2026-06-09",
+      "count": 0
+    },
+    {
+      "date": "2026-06-10",
+      "count": 0
+    },
+    {
+      "date": "2026-06-11",
+      "count": 1
+    },
+    {
+      "date": "2026-06-12",
+      "count": 5
+    },
+    {
+      "date": "2026-06-13",
+      "count": 0
+    },
+    {
+      "date": "2026-06-14",
+      "count": 0
+    },
+    {
+      "date": "2026-06-15",
+      "count": 5
+    },
+    {
+      "date": "2026-06-16",
+      "count": 0
+    },
+    {
+      "date": "2026-06-17",
+      "count": 0
+    },
+    {
+      "date": "2026-06-18",
+      "count": 12
+    },
+    {
+      "date": "2026-06-19",
+      "count": 0
+    },
+    {
+      "date": "2026-06-20",
+      "count": 0
+    },
+    {
+      "date": "2026-06-21",
+      "count": 0
+    },
+    {
+      "date": "2026-06-22",
+      "count": 8
+    },
+    {
+      "date": "2026-06-23",
+      "count": 42
+    },
+    {
+      "date": "2026-06-24",
+      "count": 23
+    },
+    {
+      "date": "2026-06-25",
+      "count": 16
+    },
+    {
+      "date": "2026-06-26",
+      "count": 7
+    },
+    {
+      "date": "2026-06-27",
+      "count": 6
+    },
+    {
+      "date": "2026-06-28",
+      "count": 4
+    },
+    {
+      "date": "2026-06-29",
+      "count": 5
+    },
+    {
+      "date": "2026-06-30",
+      "count": 17
+    },
+    {
+      "date": "2026-07-01",
+      "count": 6
+    },
+    {
+      "date": "2026-07-02",
+      "count": 17
+    },
+    {
+      "date": "2026-07-03",
+      "count": 0
+    },
+    {
+      "date": "2026-07-04",
+      "count": 0
+    },
+    {
+      "date": "2026-07-05",
+      "count": 0
+    },
+    {
+      "date": "2026-07-06",
+      "count": 8
+    },
+    {
+      "date": "2026-07-07",
+      "count": 7
+    },
+    {
+      "date": "2026-07-08",
+      "count": 5
+    },
+    {
+      "date": "2026-07-09",
+      "count": 2
+    },
+    {
+      "date": "2026-07-10",
+      "count": 1
+    },
+    {
+      "date": "2026-07-11",
+      "count": 0
+    },
+    {
+      "date": "2026-07-12",
+      "count": 0
+    },
+    {
+      "date": "2026-07-13",
+      "count": 0
+    },
+    {
+      "date": "2026-07-14",
+      "count": 0
+    },
+    {
+      "date": "2026-07-15",
+      "count": 16
+    },
+    {
+      "date": "2026-07-16",
+      "count": 4
+    },
+    {
+      "date": "2026-07-17",
+      "count": 2
+    },
+    {
+      "date": "2026-07-18",
+      "count": 1
+    },
+    {
+      "date": "2026-07-19",
+      "count": 0
+    },
+    {
+      "date": "2026-07-20",
+      "count": 1
+    },
+    {
+      "date": "2026-07-21",
+      "count": 0
+    },
+    {
+      "date": "2026-07-22",
+      "count": 9
+    },
+    {
+      "date": "2026-07-23",
+      "count": 0
+    },
+    {
+      "date": "2026-07-24",
+      "count": 5
+    },
+    {
+      "date": "2026-07-25",
+      "count": 0
+    },
+    {
+      "date": "2026-07-26",
+      "count": 0
+    },
+    {
+      "date": "2026-07-27",
+      "count": 0
+    },
+    {
+      "date": "2026-07-28",
+      "count": 0
+    },
+    {
+      "date": "2026-07-29",
+      "count": 0
+    },
+    {
+      "date": "2026-07-30",
+      "count": 0
+    },
+    {
+      "date": "2026-07-31",
+      "count": 0
+    },
+    {
+      "date": "2026-08-01",
+      "count": 0
+    },
+    {
+      "date": "2026-08-02",
+      "count": 0
+    },
+    {
+      "date": "2026-08-03",
+      "count": 0
+    },
+    {
+      "date": "2026-08-04",
+      "count": 15
+    },
+    {
+      "date": "2026-08-05",
+      "count": 4
+    },
+    {
+      "date": "2026-08-06",
+      "count": 0
+    },
+    {
+      "date": "2026-08-07",
+      "count": 4
+    },
+    {
+      "date": "2026-08-08",
+      "count": 0
+    },
+    {
+      "date": "2026-08-09",
+      "count": 0
+    },
+    {
+      "date": "2026-08-10",
+      "count": 1
+    },
+    {
+      "date": "2026-08-11",
+      "count": 2
+    },
+    {
+      "date": "2026-08-12",
+      "count": 0
+    },
+    {
+      "date": "2026-08-13",
+      "count": 7
+    },
+    {
+      "date": "2026-08-14",
+      "count": 0
+    },
+    {
+      "date": "2026-08-15",
+      "count": 0
+    },
+    {
+      "date": "2026-08-16",
+      "count": 0
+    },
+    {
+      "date": "2026-08-17",
+      "count": 2
+    },
+    {
+      "date": "2026-08-18",
+      "count": 1
+    },
+    {
+      "date": "2026-08-19",
+      "count": 0
+    },
+    {
+      "date": "2026-08-20",
+      "count": 0
+    },
+    {
+      "date": "2026-08-21",
+      "count": 0
+    },
+    {
+      "date": "2026-08-22",
+      "count": 0
+    },
+    {
+      "date": "2026-08-23",
+      "count": 0
+    },
+    {
+      "date": "2026-08-24",
+      "count": 0
+    },
+    {
+      "date": "2026-08-25",
+      "count": 2
+    },
+    {
+      "date": "2026-08-26",
+      "count": 0
+    },
+    {
+      "date": "2026-08-27",
+      "count": 0
+    },
+    {
+      "date": "2026-08-28",
+      "count": 0
+    },
+    {
+      "date": "2026-08-29",
+      "count": 0
+    },
+    {
+      "date": "2026-08-30",
+      "count": 0
+    },
+    {
+      "date": "2026-08-31",
+      "count": 2
+    },
+    {
+      "date": "2026-09-01",
+      "count": 1
+    },
+    {
+      "date": "2026-09-02",
+      "count": 0
+    },
+    {
+      "date": "2026-09-03",
+      "count": 4
+    },
+    {
+      "date": "2026-09-04",
+      "count": 0
+    },
+    {
+      "date": "2026-09-05",
+      "count": 0
+    },
+    {
+      "date": "2026-09-06",
+      "count": 0
+    },
+    {
+      "date": "2026-09-07",
+      "count": 1
+    },
+    {
+      "date": "2026-09-08",
+      "count": 4
+    },
+    {
+      "date": "2026-09-09",
+      "count": 17
+    },
+    {
+      "date": "2026-09-10",
+      "count": 1
+    },
+    {
+      "date": "2026-09-11",
+      "count": 0
+    },
+    {
+      "date": "2026-09-12",
+      "count": 0
+    },
+    {
+      "date": "2026-09-13",
+      "count": 0
+    },
+    {
+      "date": "2026-09-14",
+      "count": 1
+    },
+    {
+      "date": "2026-09-15",
+      "count": 3
+    },
+    {
+      "date": "2026-09-16",
+      "count": 3
+    },
+    {
+      "date": "2026-09-17",
+      "count": 11
+    },
+    {
+      "date": "2026-09-18",
+      "count": 3
+    },
+    {
+      "date": "2026-09-19",
+      "count": 0
+    },
+    {
+      "date": "2026-09-20",
+      "count": 2
+    },
+    {
+      "date": "2026-09-21",
+      "count": 8
+    },
+    {
+      "date": "2026-09-22",
+      "count": 0
+    },
+    {
+      "date": "2026-09-23",
+      "count": 0
+    },
+    {
+      "date": "2026-09-24",
+      "count": 0
+    },
+    {
+      "date": "2026-09-25",
+      "count": 0
+    },
+    {
+      "date": "2026-09-26",
+      "count": 0
+    },
+    {
+      "date": "2026-09-27",
+      "count": 0
+    },
+    {
+      "date": "2026-09-28",
+      "count": 10
+    },
+    {
+      "date": "2026-09-29",
+      "count": 7
+    },
+    {
+      "date": "2026-09-30",
+      "count": 2
+    },
+    {
+      "date": "2026-10-01",
+      "count": 1
+    },
+    {
+      "date": "2026-10-02",
+      "count": 6
+    },
+    {
+      "date": "2026-10-03",
+      "count": 0
+    },
+    {
+      "date": "2026-10-04",
+      "count": 0
+    },
+    {
+      "date": "2026-10-05",
+      "count": 4
+    },
+    {
+      "date": "2026-10-06",
+      "count": 1
+    },
+    {
+      "date": "2026-10-07",
+      "count": 7
+    },
+    {
+      "date": "2026-10-08",
+      "count": 1
+    },
+    {
+      "date": "2026-10-09",
+      "count": 6
+    },
+    {
+      "date": "2026-10-10",
+      "count": 12
+    },
+    {
+      "date": "2026-10-11",
+      "count": 0
+    },
+    {
+      "date": "2026-10-12",
+      "count": 10
+    },
+    {
+      "date": "2026-10-13",
+      "count": 5
+    },
+    {
+      "date": "2026-10-14",
+      "count": 3
+    },
+    {
+      "date": "2026-10-15",
+      "count": 0
+    },
+    {
+      "date": "2026-10-16",
+      "count": 6
+    },
+    {
+      "date": "2026-10-17",
+      "count": 0
+    },
+    {
+      "date": "2026-10-18",
+      "count": 0
+    },
+    {
+      "date": "2026-10-19",
+      "count": 9
+    },
+    {
+      "date": "2026-10-20",
+      "count": 0
+    },
+    {
+      "date": "2026-10-21",
+      "count": 1
+    },
+    {
+      "date": "2026-10-22",
+      "count": 0
+    },
+    {
+      "date": "2026-10-23",
+      "count": 2
+    },
+    {
+      "date": "2026-10-24",
+      "count": 0
+    },
+    {
+      "date": "2026-10-25",
+      "count": 0
+    },
+    {
+      "date": "2026-10-26",
+      "count": 0
+    },
+    {
+      "date": "2026-10-27",
+      "count": 0
+    },
+    {
+      "date": "2026-10-28",
+      "count": 0
+    },
+    {
+      "date": "2026-10-29",
+      "count": 0
+    },
+    {
+      "date": "2026-10-30",
+      "count": 0
+    },
+    {
+      "date": "2026-10-31",
+      "count": 0
+    },
+    {
+      "date": "2026-11-01",
+      "count": 0
+    },
+    {
+      "date": "2026-11-02",
+      "count": 0
+    },
+    {
+      "date": "2026-11-03",
+      "count": 0
+    },
+    {
+      "date": "2026-11-04",
+      "count": 0
+    },
+    {
+      "date": "2026-11-05",
+      "count": 2
+    },
+    {
+      "date": "2026-11-06",
+      "count": 0
+    },
+    {
+      "date": "2026-11-07",
+      "count": 0
+    },
+    {
+      "date": "2026-11-08",
+      "count": 0
+    },
+    {
+      "date": "2026-11-09",
+      "count": 3
+    },
+    {
+      "date": "2026-11-10",
+      "count": 0
+    },
+    {
+      "date": "2026-11-11",
+      "count": 2
+    },
+    {
+      "date": "2026-11-12",
+      "count": 1
+    },
+    {
+      "date": "2026-11-13",
+      "count": 0
+    },
+    {
+      "date": "2026-11-14",
+      "count": 0
+    },
+    {
+      "date": "2026-11-15",
+      "count": 0
+    },
+    {
+      "date": "2026-11-16",
+      "count": 0
+    },
+    {
+      "date": "2026-11-17",
+      "count": 0
+    },
+    {
+      "date": "2026-11-18",
+      "count": 0
+    },
+    {
+      "date": "2026-11-19",
+      "count": 0
+    },
+    {
+      "date": "2026-11-20",
+      "count": 0
+    },
+    {
+      "date": "2026-11-21",
+      "count": 0
+    },
+    {
+      "date": "2026-11-22",
+      "count": 0
+    },
+    {
+      "date": "2026-11-23",
+      "count": 0
+    },
+    {
+      "date": "2026-11-24",
+      "count": 0
+    },
+    {
+      "date": "2026-11-25",
+      "count": 0
+    },
+    {
+      "date": "2026-11-26",
+      "count": 0
+    },
+    {
+      "date": "2026-11-27",
+      "count": 0
+    },
+    {
+      "date": "2026-11-28",
+      "count": 0
+    },
+    {
+      "date": "2026-11-29",
+      "count": 0
+    },
+    {
+      "date": "2026-11-30",
+      "count": 0
+    },
+    {
+      "date": "2026-12-01",
+      "count": 0
+    },
+    {
+      "date": "2026-12-02",
+      "count": 0
+    },
+    {
+      "date": "2026-12-03",
+      "count": 0
+    },
+    {
+      "date": "2026-12-04",
+      "count": 0
+    },
+    {
+      "date": "2026-12-05",
+      "count": 0
+    },
+    {
+      "date": "2026-12-06",
+      "count": 0
+    },
+    {
+      "date": "2026-12-07",
+      "count": 0
+    },
+    {
+      "date": "2026-12-08",
+      "count": 0
+    },
+    {
+      "date": "2026-12-09",
+      "count": 0
+    },
+    {
+      "date": "2026-12-10",
+      "count": 0
+    },
+    {
+      "date": "2026-12-11",
+      "count": 0
+    },
+    {
+      "date": "2026-12-12",
+      "count": 0
+    },
+    {
+      "date": "2026-12-13",
+      "count": 0
+    },
+    {
+      "date": "2026-12-14",
+      "count": 0
+    },
+    {
+      "date": "2026-12-15",
+      "count": 4
+    },
+    {
+      "date": "2026-12-16",
+      "count": 1
+    },
+    {
+      "date": "2026-12-17",
+      "count": 0
+    },
+    {
+      "date": "2026-12-18",
+      "count": 2
+    },
+    {
+      "date": "2026-12-19",
+      "count": 0
+    },
+    {
+      "date": "2026-12-20",
+      "count": 0
+    },
+    {
+      "date": "2026-12-21",
+      "count": 0
+    },
+    {
+      "date": "2026-12-22",
+      "count": 1
+    },
+    {
+      "date": "2026-12-23",
+      "count": 0
+    },
+    {
+      "date": "2026-12-24",
+      "count": 0
+    },
+    {
+      "date": "2026-12-25",
+      "count": 0
+    },
+    {
+      "date": "2026-12-26",
+      "count": 0
+    }
+  ],
+  "firstCommitAt": "2025-10-20T17:19:42Z",
+  "recentIssues": [],
+  "participation": {
+    "all": 766,
+    "owner": 0,
+    "community": 766
+  },
+  "recentCommits": [
+    {
+      "sha": "47408b1",
+      "message": "srt-proxy: add --basic-credential-class, for HTTP Basic credentials (#926)",
+      "url": "https://github.com/anthropics/sandbox-runtime/commit/47408b1994099a3c42dbb849e95d225dbfabaf2b",
+      "date": "2026-12-23T00:29:22Z",
+      "author": "jdjiang-ant",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/363780567?v=4"
+    },
+    {
+      "sha": "49abe53",
+      "message": "Merge pull request #920 from jdjiang-ant/release-v0.0.84",
+      "url": "https://github.com/anthropics/sandbox-runtime/commit/49abe53d05cc28c6de5cf9d556aa397598608ffd",
+      "date": "2026-12-18T21:50:41Z",
+      "author": "jdjiang-ant",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/363780567?v=4"
+    },
+    {
+      "sha": "2569a3f",
+      "message": "Release v0.0.84",
+      "url": "https://github.com/anthropics/sandbox-runtime/commit/2569a3f39da0b35f2136088f29a3e8a3db2becaf",
+      "date": "2026-12-18T21:40:07Z",
+      "author": "jdjiang-ant",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/363780567?v=4"
+    },
+    {
+      "sha": "a4857a8",
+      "message": "srt-proxy: add --parent-proxy, to send every request through another proxy (#916)",
+      "url": "https://github.com/anthropics/sandbox-runtime/commit/a4857a8ac9801d38f2c1ddc50ab344f2b01dc821",
+      "date": "2026-12-18T21:12:23Z",
+      "author": "jdjiang-ant",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/363780567?v=4"
+    },
+    {
+      "sha": "18a8172",
+      "message": "Add default allow or deny, and rules on network requests (#910)",
+      "url": "https://github.com/anthropics/sandbox-runtime/commit/18a8172452da9067dabd9365139dd9209d15e347",
+      "date": "2026-12-16T19:21:31Z",
+      "author": "bcherny",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1761758?v=4"
+    },
+    {
+      "sha": "6424f93",
+      "message": "Merge pull request #899 from bcherny/network-only",
+      "url": "https://github.com/anthropics/sandbox-runtime/commit/6424f93305c9a161f822b104a991b48e8d793b86",
+      "date": "2026-12-15T06:31:31Z",
+      "author": "bcherny",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1761758?v=4"
+    },
+    {
+      "sha": "4afba24",
+      "message": "Merge pull request #902 from bcherny/claude/project-thread-t5iu6d",
+      "url": "https://github.com/anthropics/sandbox-runtime/commit/4afba247744c07edbfce204e92be4657f8d0da2d",
+      "date": "2026-12-15T06:30:43Z",
+      "author": "bcherny",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1761758?v=4"
+    },
+    {
+      "sha": "80cec40",
+      "message": "ci: run the Windows and Linux tests in parts, side by side",
+      "url": "https://github.com/anthropics/sandbox-runtime/commit/80cec40970a3f591fd6f40b0be3cfa071fa80192",
+      "date": "2026-12-15T06:18:21Z",
+      "author": "claude",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/81847?v=4"
+    },
+    {
+      "sha": "ce081f6",
+      "message": "Simplify networkOnly to one denyWrite list, and point Node at the proxy",
+      "url": "https://github.com/anthropics/sandbox-runtime/commit/ce081f60d0bdc6a40c938383885e94a3973d1910",
+      "date": "2026-12-15T01:26:11Z",
+      "author": "claude",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/81847?v=4"
+    },
+    {
+      "sha": "96390ab",
+      "message": "Add networkOnly, a macOS profile that restricts only the network",
+      "url": "https://github.com/anthropics/sandbox-runtime/commit/96390abf29e325df6a2465aacdf50b4ea4fe8544",
+      "date": "2026-12-15T00:00:23Z",
+      "author": "claude",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/81847?v=4"
+    }
+  ],
+  "recentPulls": [
+    {
+      "number": 957,
+      "title": "windows: a deny on a hard-linked file counts for every name of it",
+      "url": "https://github.com/anthropics/sandbox-runtime/pull/957",
+      "state": "open",
+      "updatedAt": "2026-12-24T12:50:20Z",
+      "author": "vincekent",
+      "draft": false
+    },
+    {
+      "number": 954,
+      "title": "M8: Mandatory Write-Deny Gaps: Non-`RipgrepError` Fail-Open, `!**/node_modules/**` Skip, Nested `.git` Pointers, and Omitted Auto-Exec Files",
+      "url": "https://github.com/anthropics/sandbox-runtime/pull/954",
+      "state": "open",
+      "updatedAt": "2026-12-24T12:18:11Z",
+      "author": "ThatRetiredDude",
+      "draft": false
+    },
+    {
+      "number": 953,
+      "title": "M7: `NODE_EXTRA_CA_CERTS` Copied Raw Into Sandbox-Readable `trust-bundle.crt` Without PEM Certificate Filtering [CVSS 4.0: 5.7 (Medium)]",
+      "url": "https://github.com/anthropics/sandbox-runtime/pull/953",
+      "state": "open",
+      "updatedAt": "2026-12-24T12:18:09Z",
+      "author": "ThatRetiredDude",
+      "draft": false
+    },
+    {
+      "number": 952,
+      "title": "M6: `updateConfig()` Never Revokes Registered Credential Sentinels, `injectHosts`, or AWS SigV4 Pairs [CVSS 4.0: 5.7 (Medium)]",
+      "url": "https://github.com/anthropics/sandbox-runtime/pull/952",
+      "state": "open",
+      "updatedAt": "2026-12-24T12:18:06Z",
+      "author": "ThatRetiredDude",
+      "draft": false
+    },
+    {
+      "number": 951,
+      "title": "M5: Linux Network Bridge Unix Sockets Created in Shared `tmpdir()` Without `0700`/`0600` Permissions (and Unauthenticated When `httpProxyPor",
+      "url": "https://github.com/anthropics/sandbox-runtime/pull/951",
+      "state": "open",
+      "updatedAt": "2026-12-24T12:18:04Z",
+      "author": "ThatRetiredDude",
+      "draft": false
+    },
+    {
+      "number": 950,
+      "title": "L7: Defense-in-Depth Hardening Bundle: Non-Constant-Time `proxyAuthToken`, `srt-win` `--env` CLI Exposure, Unescaped `apply-seccomp.c` JSON,",
+      "url": "https://github.com/anthropics/sandbox-runtime/pull/950",
+      "state": "open",
+      "updatedAt": "2026-12-24T12:18:02Z",
+      "author": "ThatRetiredDude",
+      "draft": false
+    },
+    {
+      "number": 949,
+      "title": "L6: `parseNoProxy()` Misclassifies `IPv4:port` Literals as Hostname Suffixes [CVSS 4.0: 2.0 (Low)]",
+      "url": "https://github.com/anthropics/sandbox-runtime/pull/949",
+      "state": "open",
+      "updatedAt": "2026-12-24T12:18:00Z",
+      "author": "ThatRetiredDude",
+      "draft": false
+    },
+    {
+      "number": 948,
+      "title": "L5: MXC `buildMxcRequest()` Unconditionally Grants Host `%TEMP%` Read-Write Access [CVSS 4.0: 2.0 (Low)]",
+      "url": "https://github.com/anthropics/sandbox-runtime/pull/948",
+      "state": "open",
+      "updatedAt": "2026-12-24T12:17:58Z",
+      "author": "ThatRetiredDude",
+      "draft": false
+    }
+  ],
+  "fileTree": [
+    {
+      "name": ".github",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/anthropics/sandbox-runtime/tree/main/.github"
+    },
+    {
+      "name": ".husky",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/anthropics/sandbox-runtime/tree/main/.husky"
+    },
+    {
+      "name": ".vscode",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/anthropics/sandbox-runtime/tree/main/.vscode"
+    },
+    {
+      "name": "docs",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/anthropics/sandbox-runtime/tree/main/docs"
+    },
+    {
+      "name": "src",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/anthropics/sandbox-runtime/tree/main/src"
+    },
+    {
+      "name": "test",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/anthropics/sandbox-runtime/tree/main/test"
+    },
+    {
+      "name": "vendor",
+      "type": "dir",
+      "size": 0,
+      "url": "https://github.com/anthropics/sandbox-runtime/tree/main/vendor"
+    },
+    {
+      "name": ".dockerignore",
+      "type": "file",
+      "size": 88,
+      "url": "https://github.com/anthropics/sandbox-runtime/blob/main/.dockerignore"
+    },
+    {
+      "name": ".gitattributes",
+      "type": "file",
+      "size": 307,
+      "url": "https://github.com/anthropics/sandbox-runtime/blob/main/.gitattributes"
+    },
+    {
+      "name": ".gitignore",
+      "type": "file",
+      "size": 187,
+      "url": "https://github.com/anthropics/sandbox-runtime/blob/main/.gitignore"
+    },
+    {
+      "name": ".npmrc",
+      "type": "file",
+      "size": 37,
+      "url": "https://github.com/anthropics/sandbox-runtime/blob/main/.npmrc"
+    },
+    {
+      "name": ".prettierrc.json",
+      "type": "file",
+      "size": 92,
+      "url": "https://github.com/anthropics/sandbox-runtime/blob/main/.prettierrc.json"
+    },
+    {
+      "name": "eslint.config.js",
+      "type": "file",
+      "size": 4764,
+      "url": "https://github.com/anthropics/sandbox-runtime/blob/main/eslint.config.js"
+    },
+    {
+      "name": "LICENSE",
+      "type": "file",
+      "size": 11339,
+      "url": "https://github.com/anthropics/sandbox-runtime/blob/main/LICENSE"
+    },
+    {
+      "name": "package-lock.json",
+      "type": "file",
+      "size": 172561,
+      "url": "https://github.com/anthropics/sandbox-runtime/blob/main/package-lock.json"
+    },
+    {
+      "name": "package.json",
+      "type": "file",
+      "size": 3052,
+      "url": "https://github.com/anthropics/sandbox-runtime/blob/main/package.json"
+    },
+    {
+      "name": "README.md",
+      "type": "file",
+      "size": 174225,
+      "url": "https://github.com/anthropics/sandbox-runtime/blob/main/README.md"
+    },
+    {
+      "name": "rust-toolchain.toml",
+      "type": "file",
+      "size": 275,
+      "url": "https://github.com/anthropics/sandbox-runtime/blob/main/rust-toolchain.toml"
+    },
+    {
+      "name": "tsconfig.json",
+      "type": "file",
+      "size": 768,
+      "url": "https://github.com/anthropics/sandbox-runtime/blob/main/tsconfig.json"
+    },
+    {
+      "name": "tsconfig.test.json",
+      "type": "file",
+      "size": 148,
+      "url": "https://github.com/anthropics/sandbox-runtime/blob/main/tsconfig.test.json"
+    }
+  ],
+  "workflowRuns": [
+    {
+      "name": "Release",
+      "status": "action_required",
+      "url": "https://github.com/anthropics/sandbox-runtime/actions/runs/51588617086",
+      "branch": "windows-hardlink-deny",
+      "updatedAt": "2026-12-24T12:50:24Z"
+    },
+    {
+      "name": "Tests",
+      "status": "action_required",
+      "url": "https://github.com/anthropics/sandbox-runtime/actions/runs/51588617073",
+      "branch": "windows-hardlink-deny",
+      "updatedAt": "2026-12-24T12:50:24Z"
+    }
+  ],
+  "manifestDependencies": {
+    "manifest": "package.json",
+    "dependencies": [
+      {
+        "name": "@pondwader/socks5-server",
+        "version": "^1.0.10"
+      },
+      {
+        "name": "commander",
+        "version": "^12.1.0"
+      },
+      {
+        "name": "node-forge",
+        "version": "^1.4.0"
+      },
+      {
+        "name": "zod",
+        "version": "^3.25.0"
+      },
+      {
+        "name": "@microsoft/mxc-sdk",
+        "version": "^1.0.1"
+      }
+    ],
+    "total": 5
+  },
+  "community": {
+    "healthPercentage": 37,
+    "hasCodeOfConduct": false,
+    "hasContributing": false,
+    "hasIssueTemplate": false,
+    "hasPullRequestTemplate": false
+  },
+  "branchCount": 274,
+  "tagCount": 47,
+  "fundingLinks": [],
+  "openIssuesOnly": 199,
+  "openPRs": 225,
+  "releaseCount": 47,
+  "discussionsEnabled": false,
+  "discussionCount": 0,
+  "discussions": [],
+  "closedIssues": 45,
+  "mergedPRs": 373,
+  "environmentCount": 2,
+  "isFork": false,
+  "isInOrganization": true,
+  "securityPolicyUrl": null,
+  "codeOfConduct": null,
+  "latestRelease": {
+    "tag": "v0.0.84",
+    "publishedAt": "2026-12-18T22:00:00Z"
+  },
+  "codeFrequency": [
+    {
+      "week": "2025-12-28",
+      "additions": 0,
+      "deletions": 0
+    },
+    {
+      "week": "2026-01-04",
+      "additions": 547,
+      "deletions": 31
+    },
+    {
+      "week": "2026-01-11",
+      "additions": 1502,
+      "deletions": 433
+    },
+    {
+      "week": "2026-01-18",
+      "additions": 631,
+      "deletions": 244
+    },
+    {
+      "week": "2026-01-25",
+      "additions": 0,
+      "deletions": 0
+    },
+    {
+      "week": "2026-02-01",
+      "additions": 1093,
+      "deletions": 324
+    },
+    {
+      "week": "2026-02-08",
+      "additions": 709,
+      "deletions": 60
+    },
+    {
+      "week": "2026-02-15",
+      "additions": 616,
+      "deletions": 7
+    },
+    {
+      "week": "2026-02-22",
+      "additions": 93,
+      "deletions": 7
+    },
+    {
+      "week": "2026-03-01",
+      "additions": 0,
+      "deletions": 0
+    },
+    {
+      "week": "2026-03-08",
+      "additions": 694,
+      "deletions": 67
+    },
+    {
+      "week": "2026-03-15",
+      "additions": 0,
+      "deletions": 0
+    },
+    {
+      "week": "2026-03-22",
+      "additions": 1437,
+      "deletions": 219
+    },
+    {
+      "week": "2026-03-29",
+      "additions": 4572,
+      "deletions": 4328
+    },
+    {
+      "week": "2026-04-05",
+      "additions": 0,
+      "deletions": 0
+    },
+    {
+      "week": "2026-04-12",
+      "additions": 0,
+      "deletions": 0
+    },
+    {
+      "week": "2026-04-19",
+      "additions": 0,
+      "deletions": 0
+    },
+    {
+      "week": "2026-04-26",
+      "additions": 175,
+      "deletions": 44
+    },
+    {
+      "week": "2026-05-03",
+      "additions": 2711,
+      "deletions": 432
+    },
+    {
+      "week": "2026-05-10",
+      "additions": 125,
+      "deletions": 34
+    },
+    {
+      "week": "2026-05-17",
+      "additions": 7533,
+      "deletions": 857
+    },
+    {
+      "week": "2026-05-24",
+      "additions": 1809,
+      "deletions": 273
+    },
+    {
+      "week": "2026-05-31",
+      "additions": 461,
+      "deletions": 52
+    },
+    {
+      "week": "2026-06-07",
+      "additions": 562,
+      "deletions": 392
+    },
+    {
+      "week": "2026-06-14",
+      "additions": 2281,
+      "deletions": 431
+    },
+    {
+      "week": "2026-06-21",
+      "additions": 34835,
+      "deletions": 15052
+    },
+    {
+      "week": "2026-06-28",
+      "additions": 13472,
+      "deletions": 15956
+    },
+    {
+      "week": "2026-07-05",
+      "additions": 2584,
+      "deletions": 662
+    },
+    {
+      "week": "2026-07-12",
+      "additions": 4565,
+      "deletions": 58
+    },
+    {
+      "week": "2026-07-19",
+      "additions": 5316,
+      "deletions": 667
+    },
+    {
+      "week": "2026-07-26",
+      "additions": 0,
+      "deletions": 0
+    },
+    {
+      "week": "2026-08-02",
+      "additions": 3162,
+      "deletions": 510
+    },
+    {
+      "week": "2026-08-09",
+      "additions": 5253,
+      "deletions": 915
+    },
+    {
+      "week": "2026-08-16",
+      "additions": 1986,
+      "deletions": 606
+    },
+    {
+      "week": "2026-08-23",
+      "additions": 12,
+      "deletions": 10
+    },
+    {
+      "week": "2026-08-30",
+      "additions": 1193,
+      "deletions": 252
+    },
+    {
+      "week": "2026-09-06",
+      "additions": 2870,
+      "deletions": 1032
+    },
+    {
+      "week": "2026-09-13",
+      "additions": 16917,
+      "deletions": 2754
+    },
+    {
+      "week": "2026-09-20",
+      "additions": 1541,
+      "deletions": 740
+    },
+    {
+      "week": "2026-09-27",
+      "additions": 7048,
+      "deletions": 1477
+    },
+    {
+      "week": "2026-10-04",
+      "additions": 20003,
+      "deletions": 941
+    },
+    {
+      "week": "2026-10-11",
+      "additions": 11767,
+      "deletions": 1315
+    },
+    {
+      "week": "2026-10-18",
+      "additions": 34403,
+      "deletions": 2156
+    },
+    {
+      "week": "2026-10-25",
+      "additions": 0,
+      "deletions": 0
+    },
+    {
+      "week": "2026-11-01",
+      "additions": 2979,
+      "deletions": 68
+    },
+    {
+      "week": "2026-11-08",
+      "additions": 5750,
+      "deletions": 917
+    },
+    {
+      "week": "2026-11-15",
+      "additions": 0,
+      "deletions": 0
+    },
+    {
+      "week": "2026-11-22",
+      "additions": 0,
+      "deletions": 0
+    },
+    {
+      "week": "2026-11-29",
+      "additions": 0,
+      "deletions": 0
+    },
+    {
+      "week": "2026-12-06",
+      "additions": 0,
+      "deletions": 0
+    },
+    {
+      "week": "2026-12-13",
+      "additions": 2828,
+      "deletions": 191
+    },
+    {
+      "week": "2026-12-20",
+      "additions": 74,
+      "deletions": 9
+    }
+  ],
+  "factsVersion": 3,
+  "factsUpdatedAt": "2026-12-24T12:50:28.899Z",
+  "starHistory": {
+    "version": 2,
+    "unreliable": true,
+    "points": [],
+    "coverage": 0.007,
+    "events": 57,
+    "source": "gharchive-clickhouse",
+    "sampledAt": "2026-12-24T12:51:31.171Z"
+  }
+}
