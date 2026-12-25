@@ -305,6 +305,11 @@
       "date": "2026-12-13",
       "stars": 3979,
       "forks": 285
+    },
+    {
+      "date": "2026-12-25",
+      "stars": 4011,
+      "forks": 299
     }
   ],
   "trendingHistory": [
@@ -340,23 +345,23 @@
     "static-recompilation",
     "tool"
   ],
-  "stars": 3979,
-  "forks": 285,
+  "stars": 4011,
+  "forks": 299,
   "watchers": 98,
-  "openIssues": 240,
+  "openIssues": 242,
   "createdAt": "2025-04-12T06:48:01Z",
-  "pushedAt": "2026-12-11T04:37:51Z",
+  "pushedAt": "2026-12-22T15:21:57Z",
   "defaultBranch": "main",
   "archived": false,
-  "updatedAt": "2026-12-13T20:25:59.230Z",
+  "updatedAt": "2026-12-25T12:41:17.550Z",
   "languages": {
-    "C++": 16565077,
+    "C++": 16582899,
     "Java": 51509,
     "CMake": 44081,
     "Shell": 8268,
     "C": 34
   },
-  "commitCount": 195,
+  "commitCount": 200,
   "readmeExcerpt": "## PS2Recomp: PlayStation 2 Static Recompiler (Experimental)\n\n\n\nAlso check our [WIKI](https://github.com/ran-j/PS2Recomp/wiki)\n\n\nThis project statically recompiles PS2 ELF binaries into C++ and provides a runtime to execute the generated code.\n\n### Modules\n\n* `ps2xAnalyzer`: scans ELF/functions and writes TOML config (`stubs`, `skip`, instruction patches).\n* `ps2xRecomp`: reads TOML + ELF, decodes R5900 instructions, and generates C++ output.\n* `ps2xRuntime`: hosts memory, function registration, syscall dispatch, and hardware stubs.\n* `ps2xIOP`: R3000A IRX execution, a virtual IOP kernel, and generic HLE fallbacks.\n\n### Features\n\n* Translates MIPS R5900 instructions to C++ code\n* PS2-specific MMI and VU0 macro support.\n* Single-file or multi-file output.\n* Configurable stubs, skips, and instruction patches.\n* Instruction-driven syscall handling.\n\n### How It Works\nPS2Recomp works by:\n\n* Parsing a PS2 ELF file to extract functions, symbols, and relocations\n* Decoding the MIPS R5900 instructions in each function\n* Translating those instructions to equivalent C++ code\n* Generating a runtime that can execute the recompiled code\n\nThe translated code is very literal, with each MIPS instruction mapping to a C++ operation. For example, `addiu $r4, $r4, 0x20` becomes `ctx->r4 = ADD32(ctx->r4, 0X20);`.\n\n### Current Behavior\n\n* `stubs` entries generate wrappers that call known runtime syscall/stub handlers by name.\n* `stubs` also supports address bindings with `handler@0xADDRESS` for stripped games (for example `sceCdRead@0x00123456`).\n* Address bindings also support generic return handlers for triage: `ret0`, `ret1`, `reta0`.\n* Recompiler now tries relocation-symbol auto-binding at callsites (`J/JAL`) before raw address dispatch; when relocation symbol is known (for example `sceCdRead`), it can call runtime handlers without manual address mapping.\n* Recompiler discovers additional internal static entry targets and emits `entry_...` wrappers for those addresses.\n* For unresolved static `J/JAL` sites, generated code falls back to `runtime->lookupFunction(0x...)`.\n* `skip` entries are not recompiled and generate explicit `ps2_stubs::TODO_NAMED(...)` wrappers.\n* Recompiled `SYSCALL` now calls `runtime->handleSyscall(...)` with the encoded syscall immediate.\n* Runtime syscall dispatch tries encoded syscall ID first, then falls back to `$v1`.\n\n### Requirements\n\n* CMake 3.20+\n* C++20 compiler (currently tested mainly with MSVC)\n* SSE4/AVX host support for some vector paths\n\n### Build\n\n```bash\ngit clone --recurse-submodules https://github.com/ran-j/PS2Recomp.git\ncd PS2Recomp\n\ncmake -S . -B out/build\ncmake --build out/build --config Debug\n```\n\n### Usage\n\nPreferred workflow for retail or stripped games:\n\n1. Open the ELF in Ghidra.\n2. Run `ps2xRecomp/tools/ghidra/ExportPS2Functions.java`.\n3. Use the exported TOML and CSV map.\n4. Recompile with the exported TOML:\n\n```bash\n./ps2_recomp config.toml\n```\n\nFallback workflow for quick local experiments or ELFs with debug symbol :\n\n```bash\n./ps2_analyzer your_game.elf config.toml\n```\n\nSee the [Ghidra Workflow](ps2xAnalyzer/Readme.md#3-ghidra-integration-for-retail-and-stripped-games-preferred) for ghidra instructions.\n\nThen build generated output and link with `ps2xRuntime`.\n\n### Configuration\n\nMain fields in `config.toml`:\n\n* `general.input`: source ELF path.\n* `general.ghidra_output`: recommended function map CSV exported from Ghidra.\n* `general.output`: generated C++ output folder.\n* `general.single_file_output`: one combined cpp or one file per function.\n* `general.low_memory_mode`: reduce peak output-generation memory by avoiding retained disassembly strings and forcing serial output generation. Generated instruction comments are still emitted; disassembly text is produced while writing each output file instead of being kept in memory.\n* `general.output_worker_threads`: number of output-generation workers (clamped to nproc * 2). A positive value uses exactly that many workers. `0` uses `nproc - 1` when at least two hardware threads are available, otherwise serial output generation. `1` forces serial output generation.\n* `general.patch_syscalls`: apply configured patches to `SYSCALL` instructions (`false` recommended).\n* `general.patch_cop0`: apply configured patches to COP0 instructions.\n* `general.patch_cache`: apply configured patches to CACHE instructions.\n* `general.stubs`: names to force as stubs. Also accepts `handler@0xADDRESS` to bind a stripped function address directly to a runtime syscall/stub handler. Includes generic handlers `ret0`, `ret1`, `reta0`.\n* `general.skip`: names to force as skipped wrappers.\n* `patches.instructions`: raw instruction replacements by address.\n\nAddress binding for stripped ELFs:\n\n* Use `handler@0xADDRESS` inside `general.stubs` to map a stripped function start directly to a runtime handler.\n* Example: `sceCdRead@0x00123456` binds function start `0x00123456` to `ps2_stubs::sceCdRead(...)`.\n* Generic temporary handlers are available: `ret0@0xADDR`, `ret1@0xADDR`, `reta0@0xADDR`.\n* Before manual binding, prefer recompilation from a Ghidra-exported TOML/CSV first. The extra boundaries and synthetic entry points are usually more important than manual early triage.\n* The address must be the function start in that exact ELF build.\n* Addresses are not portable across different games/regions/builds.\n* The handler name must exist in runtime call lists (`PS2_SYSCALL_LIST` or `PS2_STUB_LIST`).\n\nExample:\n\n```toml\n# stripped function binding by address:\nstubs = [\"sceCdRead@0x00123456\", \"SifLoadModule@0x00127890\"]\n# temporary return handlers:\nstubs = [\"ret0@0x001D9410\", \"ret1@0x001D5BC8\", \"reta0@0x0024B7C0\"]\n# mixed example:\nstubs = [\"printf\", \"sceCdRead@0x00123456\", \"SifLoadModule@0x00127890\"] \n```\n\n### Runtime\n\nTo execute the recompiled code.\n\n`ps2xRuntime` currently provides:\n\n* Guest memory model and function dispatch table.\n* Some syscall dispatcher with common kernel IDs.\n* Basic GS/VU/file/system stubs.\n* Foundation to expand and port your game.\n* `ps2xIOP` execution of original IRX modules with generic HLE fallbacks.\n\nSee [IOP emulation](ps2xIOP/README.md) for module execution and the service boundary.\n\n### Game Override Hooks\n\nGame overrides are runtime-side, build-scoped patch modules.\n\nA game override is C++ code that runs during `loadELF` and can replace EE function bindings by address for one specific game build. IOP RPC/DMA behavior is handled by the `ps2xIOP` emulator and its runtime transport. This is separate from recompilation output and separate from global runtime stubs/syscalls.\n\nAPI:\n\n* Header: `ps2xRuntime/include/game_overrides.h`\n* Register macro: `PS2_REGISTER_GAME_OVERRIDE(name, elfName, entry, crc32, applyFn)`\n* Direct bind helper: `ps2_game_overrides::bindAddressHandler(runtime, addr, \"handler\")`\n\nUse Game Override modules when:\n\n* You need per-game/per-build routing or patches without polluting global behavior.\n* You need to bind many addresses, or install custom replacement logic for a specific title.\n\n#### Recommended Iteration Loop\n\n1. Run with minimal config and no aggressive skipping.\n2. Fix hard blockers first (`function not found`, syscall TODO, critical IO stubs).\n3. Use temporary return stubs only to classify call importance.\n4. Promote temporary fixes to real implementations.\n5. Move per-game hacks into game overrides keyed by ELF metadata.\n6. Re-test from cold boot after each batch.\n\n### Describing Your Game Project\n\nA game project built with PS2Recomp can describe itself in a `.recomp.json` file at the root of its repository. Lists of recomp and decomp projects, such as [recomp.board](https://recomp.fyi), read that file instead of guessing the game, system and status from the README.\n\n> [!NOTE]\n> This file is optional: PS2Recomp does not read it and works the same without it. `.recomp.json` and recomp.board are third-party projects; the PS2Recomp developers have no ties to them.\n\nStarter file:\n\n```json\n{\n  \"$schema\": \"https://recomp.fyi/schema/v1.json\",\n  \"game\": \"<title as it shipped>\",\n  \"system\": \"PS2\",\n  \"type\": \"recomp\",\n  \"toolchain\": \"PS2Recomp\",\n  \"status\": \"in-progress\",\n  \"original\": { \"region\": \"USA\", \"serial\": \"SLUS-20312\" }\n}\n```\n\n* `original` is the release a user must own. On retail discs the ELF is named after the serial (`SLUS_203.12` is `SLUS-20312`), and the prefix gives the region: `SLUS`/`SCUS` USA, `SLES`/`SCES` Europe, `SLPS`/`SLPM`/`SCPS` Japan.\n* `status` is one of `exploring`, `in-progress`, `playable`, `released`, `complete`, `paused`. Edit it when the project moves on: a stale status is worse than none.\n* Never put a game file, or a link to one, in the file.\n\nOther fields (Wikidata item, target platforms, maintainers, links, what help is wanted) and the JSON Schema are in the [specification](https://recomp.fyi/spec).\n\n### Limitations\n \n* Performance is very bad for VU and GS\n* Hardware emulation is partial and many paths are stubbed.\n\n###  Acknowledgments\n\n* Inspired by N64Recomp\n* Uses ELFIO for ELF parsing\n* Uses toml11 for TOML parsing\n* Uses fmt for string formatting\n* Reference for runtime PCSX2\n",
   "contributors": [
     {
@@ -366,16 +371,16 @@
       "contributions": 113
     },
     {
+      "login": "M-Rocchinotti",
+      "url": "https://github.com/M-Rocchinotti",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/208034367?v=4",
+      "contributions": 10
+    },
+    {
       "login": "Whoneon",
       "url": "https://github.com/Whoneon",
       "avatarUrl": "https://avatars.githubusercontent.com/u/65413476?v=4",
       "contributions": 9
-    },
-    {
-      "login": "M-Rocchinotti",
-      "url": "https://github.com/M-Rocchinotti",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/208034367?v=4",
-      "contributions": 8
     },
     {
       "login": "smmathews",
@@ -387,7 +392,7 @@
       "login": "Fructose0517",
       "url": "https://github.com/Fructose0517",
       "avatarUrl": "https://avatars.githubusercontent.com/u/8308185?v=4",
-      "contributions": 5
+      "contributions": 6
     },
     {
       "login": "playmer",
@@ -494,7 +499,7 @@
       "author": "Boodax78"
     }
   ],
-  "contributorCount": 35,
+  "contributorCount": 37,
   "punchCard": [
     {
       "day": 0,
@@ -604,7 +609,7 @@
     {
       "day": 0,
       "hour": 21,
-      "commits": 0
+      "commits": 1
     },
     {
       "day": 0,
@@ -799,7 +804,7 @@
     {
       "day": 2,
       "hour": 12,
-      "commits": 0
+      "commits": 1
     },
     {
       "day": 2,
@@ -819,7 +824,7 @@
     {
       "day": 2,
       "hour": 16,
-      "commits": 2
+      "commits": 5
     },
     {
       "day": 2,
@@ -1338,82 +1343,82 @@
     }
   ],
   "participation": {
-    "all": 131,
+    "all": 136,
     "owner": 49,
-    "community": 82
+    "community": 87
   },
   "recentPulls": [
     {
-      "number": 487,
-      "title": "Recompiler: warn when a branch's delay slot is replaced by a synthetic NOP",
-      "url": "https://github.com/ran-j/PS2Recomp/pull/487",
-      "state": "open",
-      "updatedAt": "2026-12-13T12:01:45Z",
-      "author": "kswilliames",
-      "draft": false
-    },
-    {
-      "number": 474,
-      "title": "Run the game's own rand/srand instead of a host stub",
-      "url": "https://github.com/ran-j/PS2Recomp/pull/474",
-      "state": "open",
-      "updatedAt": "2026-12-12T19:14:18Z",
+      "number": 463,
+      "title": "IOP kernel: DeleteThread refuses threads that are not dormant",
+      "url": "https://github.com/ran-j/PS2Recomp/pull/463",
+      "state": "merged",
+      "updatedAt": "2026-12-23T10:21:46Z",
       "author": "M-Rocchinotti",
       "draft": false
     },
     {
-      "number": 366,
-      "title": "Keep the sub-pixel part of XYZ and XYOFFSET for GS sprites and points",
-      "url": "https://github.com/ran-j/PS2Recomp/pull/366",
-      "state": "open",
-      "updatedAt": "2026-12-12T19:00:12Z",
-      "author": "danfreitas97",
+      "number": 437,
+      "title": "fix: wrap VIF MPG uploads within VU micro memory",
+      "url": "https://github.com/ran-j/PS2Recomp/pull/437",
+      "state": "merged",
+      "updatedAt": "2026-12-23T08:45:01Z",
+      "author": "Tzeentchnet",
       "draft": false
     },
     {
-      "number": 405,
-      "title": "feat(runtime): opt-in scripted input channel (PS2X_INPUT_SCRIPT) and MKB mouse-look layer",
-      "url": "https://github.com/ran-j/PS2Recomp/pull/405",
+      "number": 494,
+      "title": "Experimental OpenGL (glhw) and DX11 GS backends behind env switches, plus runtime performance work",
+      "url": "https://github.com/ran-j/PS2Recomp/pull/494",
       "state": "open",
-      "updatedAt": "2026-12-12T15:05:43Z",
-      "author": "LeandroSSB",
+      "updatedAt": "2026-12-23T04:31:05Z",
+      "author": "huanghuangdaquan-beep",
       "draft": false
     },
     {
-      "number": 402,
-      "title": "fix(dmac): drain GIF DMA chains through IRQ tags to the END-tag CHCR readback",
-      "url": "https://github.com/ran-j/PS2Recomp/pull/402",
-      "state": "open",
-      "updatedAt": "2026-12-12T15:05:42Z",
-      "author": "LeandroSSB",
+      "number": 461,
+      "title": "IOP kernel: ReleaseWaitThread makes the wait return KE_RELEASE_WAIT",
+      "url": "https://github.com/ran-j/PS2Recomp/pull/461",
+      "state": "merged",
+      "updatedAt": "2026-12-22T15:21:57Z",
+      "author": "M-Rocchinotti",
       "draft": false
     },
     {
-      "number": 398,
-      "title": "fix(runtime): anchor SetupThread's automatic main stack at the top of RDRAM and record kernel-managed stack metadata",
-      "url": "https://github.com/ran-j/PS2Recomp/pull/398",
-      "state": "open",
-      "updatedAt": "2026-12-12T15:05:42Z",
-      "author": "LeandroSSB",
+      "number": 455,
+      "title": "FPU: set the FCR31 I/D flags and read FCR0/FCR31 as the hardware does",
+      "url": "https://github.com/ran-j/PS2Recomp/pull/455",
+      "state": "merged",
+      "updatedAt": "2026-12-22T15:21:42Z",
+      "author": "M-Rocchinotti",
       "draft": false
     },
     {
       "number": 400,
       "title": "fix(recomp): EE LQ/SQ force 16-byte alignment as the hardware does",
       "url": "https://github.com/ran-j/PS2Recomp/pull/400",
-      "state": "open",
-      "updatedAt": "2026-12-12T15:05:35Z",
+      "state": "merged",
+      "updatedAt": "2026-12-22T15:21:24Z",
       "author": "LeandroSSB",
       "draft": false
     },
     {
-      "number": 201,
-      "title": "fix(vu0): discard macro-mode writes that name vf0 as the destination",
-      "url": "https://github.com/ran-j/PS2Recomp/pull/201",
+      "number": 448,
+      "title": "IOP kernel: DelayThread resumes after the real kernel's wake-up latency",
+      "url": "https://github.com/ran-j/PS2Recomp/pull/448",
+      "state": "merged",
+      "updatedAt": "2026-12-22T15:21:02Z",
+      "author": "Fructose0517",
+      "draft": false
+    },
+    {
+      "number": 493,
+      "title": "GS: sceGsGetGParam uses libgraph's sceGsGParam layout (four shorts)",
+      "url": "https://github.com/ran-j/PS2Recomp/pull/493",
       "state": "open",
-      "updatedAt": "2026-12-12T00:29:53Z",
-      "author": "smmathews",
-      "draft": true
+      "updatedAt": "2026-12-21T00:55:14Z",
+      "author": "Z3PHYRUM",
+      "draft": false
     }
   ],
   "fileTree": [
@@ -1504,6 +1509,46 @@
   ],
   "recentCommits": [
     {
+      "sha": "d21b8ac",
+      "message": "IOP kernel: ReleaseWaitThread makes the wait return KE_RELEASE_WAIT (#461)",
+      "url": "https://github.com/ran-j/PS2Recomp/commit/d21b8ac6cdb50e76e9f5417619cc07d5b4b4dac9",
+      "date": "2026-12-22T15:21:56Z",
+      "author": "M-Rocchinotti",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/208034367?v=4"
+    },
+    {
+      "sha": "f1c424c",
+      "message": "FPU: set the FCR31 I/D flags and read FCR0/FCR31 as the hardware does (#455)",
+      "url": "https://github.com/ran-j/PS2Recomp/commit/f1c424c2d1795216551d37671bddd4c0d2449095",
+      "date": "2026-12-22T15:21:41Z",
+      "author": "M-Rocchinotti",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/208034367?v=4"
+    },
+    {
+      "sha": "a4dabd4",
+      "message": "fix(recomp): EE LQ/SQ force 16-byte alignment as the hardware does (#400)",
+      "url": "https://github.com/ran-j/PS2Recomp/commit/a4dabd47301f2c802248660b9838976ff3c7e80e",
+      "date": "2026-12-22T15:21:23Z",
+      "author": "LeandroSSB",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/81762680?v=4"
+    },
+    {
+      "sha": "2c9c5f5",
+      "message": "IOP kernel: DelayThread resumes after the real kernel's wake-up latency (#448)",
+      "url": "https://github.com/ran-j/PS2Recomp/commit/2c9c5f5cb7f4686515fec51313cc7591211bb092",
+      "date": "2026-12-22T15:21:01Z",
+      "author": "Fructose0517",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/8308185?v=4"
+    },
+    {
+      "sha": "5f8756a",
+      "message": "Sign-extend the guest fseek offset before converting to host long (#489)",
+      "url": "https://github.com/ran-j/PS2Recomp/commit/5f8756a3235ad42240f96558f4bbf2a44e8b9997",
+      "date": "2026-12-20T13:11:10Z",
+      "author": "Polarrrris",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/290598624?v=4"
+    },
+    {
       "sha": "a25c97a",
       "message": "Store packet DMA QWC once, in terminate (#378)",
       "url": "https://github.com/ran-j/PS2Recomp/commit/a25c97a4284aab547cbf6f50758238c8cf4ac827",
@@ -1542,46 +1587,6 @@
       "date": "2026-12-11T04:31:37Z",
       "author": "Fructose0517",
       "avatarUrl": "https://avatars.githubusercontent.com/u/8308185?v=4"
-    },
-    {
-      "sha": "5810e20",
-      "message": "EE kernel: SleepThread returns the thread id (#460)",
-      "url": "https://github.com/ran-j/PS2Recomp/commit/5810e2075235d04907749aafe937333b6f211267",
-      "date": "2026-12-11T04:31:22Z",
-      "author": "M-Rocchinotti",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/208034367?v=4"
-    },
-    {
-      "sha": "5261e83",
-      "message": "EE scheduler: restore the initial priority when a thread goes dormant (#459)",
-      "url": "https://github.com/ran-j/PS2Recomp/commit/5261e8348bf0006c4d89d831d9088820f45cdb8f",
-      "date": "2026-12-11T04:31:08Z",
-      "author": "M-Rocchinotti",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/208034367?v=4"
-    },
-    {
-      "sha": "acf2354",
-      "message": "EE kernel: return the thread id from Start/Delete/Terminate/WakeupThread (#458)",
-      "url": "https://github.com/ran-j/PS2Recomp/commit/acf2354a345ac0f8f9de2636dd4f4c3c554ef089",
-      "date": "2026-12-11T04:30:57Z",
-      "author": "M-Rocchinotti",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/208034367?v=4"
-    },
-    {
-      "sha": "4056daf",
-      "message": "Route all four VU memories through the special-address path (#303)",
-      "url": "https://github.com/ran-j/PS2Recomp/commit/4056daf5e46349c2d541d78c125401a145d98aed",
-      "date": "2026-12-11T04:30:34Z",
-      "author": "VariableDeclared",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/7092570?v=4"
-    },
-    {
-      "sha": "4c7e184",
-      "message": "Recompiler: skip Ghidra map entries with an unaligned start address (#456)",
-      "url": "https://github.com/ran-j/PS2Recomp/commit/4c7e1846d994f312131a8fba89abfa0b876090a9",
-      "date": "2026-12-11T04:30:22Z",
-      "author": "M-Rocchinotti",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/208034367?v=4"
     }
   ],
   "branchCount": 2,
@@ -1590,9 +1595,9 @@
     {
       "name": "build",
       "status": "action_required",
-      "url": "https://github.com/ran-j/PS2Recomp/actions/runs/49107028398",
-      "branch": "warn-synthetic-delay-slot",
-      "updatedAt": "2026-12-13T12:01:50Z"
+      "url": "https://github.com/ran-j/PS2Recomp/actions/runs/51247645862",
+      "branch": "dx11-gs-backend",
+      "updatedAt": "2026-12-23T04:31:09Z"
     }
   ],
   "community": {
@@ -1604,13 +1609,13 @@
   },
   "fundingLinks": [],
   "openIssuesOnly": 50,
-  "openPRs": 190,
+  "openPRs": 192,
   "releaseCount": 5,
   "discussionsEnabled": false,
   "discussionCount": 0,
   "discussions": [],
   "closedIssues": 53,
-  "mergedPRs": 115,
+  "mergedPRs": 120,
   "environmentCount": 1,
   "isFork": false,
   "isInOrganization": false,
@@ -1618,10 +1623,6 @@
   "codeOfConduct": null,
   "latestRelease": null,
   "commitActivity": [
-    {
-      "week": "2025-12-21",
-      "commits": 3
-    },
     {
       "week": "2025-12-28",
       "commits": 0
@@ -1825,37 +1826,13 @@
     {
       "week": "2026-12-13",
       "commits": 0
+    },
+    {
+      "week": "2026-12-20",
+      "commits": 5
     }
   ],
   "contributionDays": [
-    {
-      "date": "2025-12-21",
-      "count": 0
-    },
-    {
-      "date": "2025-12-22",
-      "count": 0
-    },
-    {
-      "date": "2025-12-23",
-      "count": 0
-    },
-    {
-      "date": "2025-12-24",
-      "count": 0
-    },
-    {
-      "date": "2025-12-25",
-      "count": 0
-    },
-    {
-      "date": "2025-12-26",
-      "count": 1
-    },
-    {
-      "date": "2025-12-27",
-      "count": 2
-    },
     {
       "date": "2025-12-28",
       "count": 0
@@ -3283,10 +3260,38 @@
     {
       "date": "2026-12-19",
       "count": 0
+    },
+    {
+      "date": "2026-12-20",
+      "count": 1
+    },
+    {
+      "date": "2026-12-21",
+      "count": 0
+    },
+    {
+      "date": "2026-12-22",
+      "count": 4
+    },
+    {
+      "date": "2026-12-23",
+      "count": 0
+    },
+    {
+      "date": "2026-12-24",
+      "count": 0
+    },
+    {
+      "date": "2026-12-25",
+      "count": 0
+    },
+    {
+      "date": "2026-12-26",
+      "count": 0
     }
   ],
   "factsVersion": 3,
-  "factsUpdatedAt": "2026-12-13T20:26:02.637Z",
+  "factsUpdatedAt": "2026-12-25T12:41:23.738Z",
   "aiSummary": {
     "oneLiner": "A static recompiler for PlayStation 2 games, converting MIPS binaries to native executable formats.",
     "whatItDoes": "PS2Recomp is an experimental toolchain that statically recompiles PlayStation 2 game binaries into native C++ code. Unlike traditional emulators that interpret instructions dynamically at runtime, this project translates the original MIPS architecture code ahead-of-time, allowing games to run natively on modern operating systems. It parses the game's ELF executable, handles complex instruction translation, and outputs source files that can be compiled with standard modern toolchains like MSVC or GCC. This novel approach provides significantly higher performance and lays the foundation for deep modding, wide-screen support, and reverse engineering of classic titles.",
@@ -3330,11 +3335,6 @@
     "version": 5
   },
   "codeFrequency": [
-    {
-      "week": "2025-12-21",
-      "additions": 1749,
-      "deletions": 87
-    },
     {
       "week": "2025-12-28",
       "additions": 0,
@@ -3589,6 +3589,11 @@
       "week": "2026-12-13",
       "additions": 0,
       "deletions": 0
+    },
+    {
+      "week": "2026-12-20",
+      "additions": 366,
+      "deletions": 31
     }
   ]
 }
