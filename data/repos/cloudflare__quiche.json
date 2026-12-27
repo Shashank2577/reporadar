@@ -165,6 +165,11 @@
       "date": "2026-12-16",
       "stars": 12928,
       "forks": 1217
+    },
+    {
+      "date": "2026-12-27",
+      "stars": 12938,
+      "forks": 1235
     }
   ],
   "trendingHistory": [
@@ -257,17 +262,17 @@
     "quic",
     "rust"
   ],
-  "stars": 12928,
-  "forks": 1217,
-  "watchers": 166,
-  "openIssues": 433,
+  "stars": 12938,
+  "forks": 1235,
+  "watchers": 165,
+  "openIssues": 467,
   "createdAt": "2018-09-29T18:22:05Z",
-  "pushedAt": "2026-12-14T11:36:24Z",
+  "pushedAt": "2026-12-23T13:02:10Z",
   "defaultBranch": "master",
   "archived": false,
-  "updatedAt": "2026-12-16T23:37:26.271Z",
+  "updatedAt": "2026-12-27T12:10:14.930Z",
   "languages": {
-    "Rust": 5066541,
+    "Rust": 5078412,
     "C": 113223,
     "JavaScript": 28744,
     "Shell": 11076,
@@ -276,9 +281,19 @@
     "Dockerfile": 2535,
     "CSS": 2053
   },
-  "commitCount": 2615,
+  "commitCount": 2622,
   "readmeExcerpt": "\n\n\n\n\n\n\n[quiche] is an implementation of the QUIC transport protocol and HTTP/3 as\nspecified by the [IETF]. It provides a low level API for processing QUIC packets\nand handling connection state. The application is responsible for providing I/O\n(e.g. sockets handling) as well as an event loop with support for timers.\n\nFor more information on how quiche came about and some insights into its design\nyou can read a [post] on Cloudflare's blog that goes into some more detail.\n\n[quiche]: https://docs.quic.tech/quiche/\n[ietf]: https://quicwg.org/\n[post]: https://blog.cloudflare.com/enjoy-a-slice-of-quic-and-rust/\n\nWho uses quiche?\n----------------\n\n### Cloudflare\n\nquiche powers Cloudflare edge network's [HTTP/3 support][cloudflare-http3]. The\n[cloudflare-quic.com](https://cloudflare-quic.com) website can be used for\ntesting and experimentation.\n\n### Android\n\nAndroid's DNS resolver uses quiche to [implement DNS over HTTP/3][android-http3].\n\n### curl\n\nquiche can be [integrated into curl][curl-http3] to provide support for HTTP/3.\n\n[cloudflare-http3]: https://blog.cloudflare.com/http3-the-past-present-and-future/\n[android-http3]: https://security.googleblog.com/2022/07/dns-over-http3-in-android.html\n[curl-http3]: https://github.com/curl/curl/blob/master/docs/HTTP3.md#quiche-version\n\nGetting Started\n---------------\n\n### Command-line apps\n\nBefore diving into the quiche API, here are a few examples on how to use the\nquiche tools provided as part of the [quiche-apps](apps/) crate. These are not\nsuitable for production environments; see [disclaimers and\nnotes](#disclaimers-and-notes).\n\nAfter cloning the project according to the command mentioned in the [building](#building) section, the client can be run as follows:\n\n```bash\n $ cargo run --bin quiche-client -- https://cloudflare-quic.com/\n```\n\nwhile the server can be run as follows:\n\n```bash\n $ cargo run --bin quiche-server -- --cert apps/src/bin/cert.crt --key apps/src/bin/cert.key\n```\n\n(note that the certificate provided is self-signed and should not be used in\nproduction)\n\nUse the `--help` command-line flag to get a more detailed description of each\ntool's options.\n\n### Configuring connections\n\nThe first step in establishing a QUIC connection using quiche is creating a\n[`Config`] object:\n\n```rust\nlet mut config = quiche::Config::new(quiche::PROTOCOL_VERSION)?;\nconfig.set_application_protos(&[b\"example-proto\"]);\n\n// Additional configuration specific to application and use case...\n```\n\nThe [`Config`] object controls important aspects of the QUIC connection such\nas QUIC version, ALPN IDs, flow control, congestion control, idle timeout\nand other properties or features.\n\nQUIC is a general-purpose transport protocol and there are several\nconfiguration properties where there is no reasonable default value. For\nexample, the permitted number of concurrent streams of any particular type\nis dependent on the application running over QUIC, and other use-case\nspecific concerns.\n\nquiche defaults several properties to zero, applications most likely need\nto set these to something else to satisfy their needs using the following:\n\n- [`set_initial_max_streams_bidi()`]\n- [`set_initial_max_streams_uni()`]\n- [`set_initial_max_data()`]\n- [`set_initial_max_stream_data_bidi_local()`]\n- [`set_initial_max_stream_data_bidi_remote()`]\n- [`set_initial_max_stream_data_uni()`]\n\n[`Config`] also holds TLS configuration. This can be changed by mutators on\nthe an existing object, or by constructing a TLS context manually and\ncreating a configuration using [`with_boring_ssl_ctx_builder()`].\n\nA configuration object can be shared among multiple connections.\n\n### Connection setup\n\nOn the client-side the [`connect()`] utility function can be used to create\na new connection, while [`accept()`] is for servers:\n\n```rust\n// Client connection.\nlet conn = quiche::connect(Some(&server_name), &scid, local, peer, &mut config)?;\n\n// Server connection.\nlet conn = quiche::accept(&scid, None, local, peer, &mut config)?;\n```\n\n### Handling incoming packets\n\nUsing the connection's [`recv()`] method the application can process\nincoming packets that belong to that connection from the network:\n\n```rust\nlet to = socket.local_addr().unwrap();\n\nloop {\n    let (read, from) = socket.recv_from(&mut buf).unwrap();\n\n    let recv_info = quiche::RecvInfo { from, to };\n\n    let read = match conn.recv(&mut buf[..read], recv_info) {\n        Ok(v) => v,\n\n        Err(e) => {\n            // An error occurred, handle it.\n            break;\n        },\n    };\n}\n```\n\n### Generating outgoing packets\n\nOutgoing packet are generated using the connection's [`send()`] method\ninstead:\n\n```rust\nloop {\n    let (write, send_info) = match conn.send(&mut out) {\n        Ok(v) => v,\n\n        Err(quiche::Error::Done) => {\n            // Done writing.\n            break;\n        },\n\n        Err(e) => {\n            // An error occurred, handle it.\n            break;\n        },\n    };\n\n    socket.send_to(&out[..write], &send_info.to).unwrap();\n}\n```\n\nWhen packets are sent, the application is responsible for maintaining a\ntimer to react to time-based connection events. The timer expiration can be\nobtained using the connection's [`timeout()`] method.\n\n```rust\nlet timeout = conn.timeout();\n```\n\nThe application is responsible for providing a timer implementation, which\ncan be specific to the operating system or networking framework used. When\na timer expires, the connection's [`on_timeout()`] method should be called,\nafter which additional packets might need to be sent on the network:\n\n```rust\n// Timeout expired, handle it.\nconn.on_timeout();\n\n// Send more packets as needed after timeout.\nloop {\n    let (write, send_info) = match conn.send(&mut out) {\n        Ok(v) => v,\n\n        Err(quiche::Error::Done) => {\n            // Done writing.\n            break;\n        },\n\n        Err(e) => {\n            // An error occurred, handle it.\n            break;\n        },\n    };\n\n    socket.send_to(&out[..write], &send_info.to).unwrap();\n}\n```\n\n#### Pacing\n\nIt is recommended that applications [pace] sending of outgoing packets to\navoid creating packet bursts that could cause short-term congestion and\nlosses in the network.\n\nquiche exposes pacing hints for outgoing packets through the [`at`] field\nof the [`SendInfo`] structure that is returned by the [`send()`] method.\nThis field represents the time when a specific packet should be sent into\nthe network.\n\nApplications can use these hints by artificially delaying the sending of\npackets through platform-specific mechanisms (such as the [`SO_TXTIME`]\nsocket option on Linux), or custom methods (for example by using user-space\ntimers).\n\n[pace]: https://datatracker.ietf.org/doc/html/rfc9002#section-7.7\n[`SO_TXTIME`]: https://man7.org/linux/man-pages/man8/tc-etf.8.html\n\n### Sending and receiving stream data\n\nAfter some back and forth, the connection will complete its handshake and\nwill be ready for sending or receiving application data.\n\nData can be sent on a stream by using the [`stream_send()`] method:\n\n```rust\nif conn.is_established() {\n    // Handshake completed, send some data on stream 0.\n    conn.stream_send(0, b\"hello\", true)?;\n}\n```\n\nThe application can check whether there are any readable streams by using\nthe connection's [`readable()`] method, which returns an iterator over all\nthe streams that have outstanding data to read.\n\nThe [`stream_recv()`] method can then be used to retrieve the application\ndata from the readable stream:\n\n```rust\nif conn.is_established() {\n    // Iterate over readable streams.\n    for stream_id in conn.readable() {\n        // Stream is readable, read until there's no more data.\n        while let Ok((read, fin)) = conn.stream_recv(stream_id, &mut buf) {\n            println!(\"Got {} bytes on stream {}\", read, stream_id);\n        }\n    }\n}\n```\n\n### HTTP/3\n\nThe quiche [HTTP/3 module] provides a high level API for sending and\nreceiving HTTP requests and responses on top of the QUIC transport protocol.\n\n[`Config`]: https://docs.quic.tech/quiche/struct.Config.html\n[`set_initial_max_streams_bidi()`]: https://docs.rs/quiche/latest/quiche/struct.Config.html#method.set_initial_max_streams_bidi\n[`set_initial_max_streams_uni()`]: https://docs.rs/quiche/latest/quiche/struct.Config.html#method.set_initial_max_streams_uni\n[`set_initial_max_data()`]: https://docs.rs/quiche/latest/quiche/struct.Config.html#method.set_initial_max_data\n[`set_initial_max_stream_data_bidi_local()`]: https://docs.rs/quiche/latest/quiche/struct.Config.html#method.set_initial_max_stream_data_bidi_local\n[`set_initial_max_stream_data_bidi_remote()`]: https://docs.rs/quiche/latest/quiche/struct.Config.html#method.set_initial_max_stream_data_bidi_remote\n[`set_initial_max_stream_data_uni()`]: https://docs.rs/quiche/latest/quiche/struct.Config.html#method.set_initial_max_stream_data_uni\n[`with_boring_ssl_ctx_builder()`]: https://docs.quic.tech/quiche/struct.Config.html#method.with_boring_ssl_ctx_builder\n[`connect()`]: https://docs.quic.tech/quiche/fn.connect.html\n[`accept()`]: https://docs.quic.tech/quiche/fn.accept.html\n[`recv()`]: https://docs.quic.tech/quiche/struct.Connection.html#method.recv\n[`send()`]: https://docs.quic.tech/quiche/struct.Connection.html#method.send\n[`timeout()`]: https://docs.quic.tech/quiche/struct.Connection.html#method.timeout\n[`on_timeout()`]: https://docs.quic.tech/quiche/struct.Connection.html#method.on_timeout\n[`stream_send()`]: https://docs.quic.tech/quiche/struct.Connection.html#method.stream_send\n[`readable()`]: https://docs.quic.tech/quiche/struct.Connection.html#method.readable\n[`stream_recv()`]: https://docs.quic.tech/quiche/struct.Connection.html#method.stream_recv\n[HTTP/3 module]: https://docs.quic.tech/quiche/h3/index.html\n\nHave a look at the [quiche/examples/] directory for more complete examples on\nhow to use the quiche API, including examples on how to use quiche in C/C++\napplications (see below for more information).\n\n[examples/]: quiche/examples/\n\nCalling quiche from C/C++\n-------------------------\n\nquiche exposes a [thin C API] on top of the Rust API that can be used to more\neasily integrate quiche into C/C++ applications (as well as in other languages\nthat allow calling C APIs via some form of FFI). The C API follows the same\ndesign of the Rust one, modulo the constraints imposed by the C language itself.\n\nWhen running ``cargo build``, a static library called ``libquiche.a`` will be\nbuilt automatically alongside the Rust one. This is fully stand-alone and can\nbe linked directly into C/C++ applications.\n\nNote that in order to enable the FFI API, the ``ffi`` feature must be enabled (it\nis disabled by default), by passing ``--features ffi`` to ``cargo``.\n\n[thin C API]: https://github.com/cloudflare/quiche/blob/master/quiche/include/quiche.h\n\nBuilding\n--------\n\nquiche requires Rust 1.88 or later to build. The latest stable Rust release can\nbe installed using [rustup](https://rustup.rs/).\n\nOnce the Rust build environment is setup, the quiche source code can be fetched\nusing git:\n\n```bash\n $ git clone https://github.com/cloudflare/quiche\n```\n\nand then built using cargo:\n\n```bash\n $ cargo build --examples\n```\n\ncargo can also be used to run the testsuite:\n\n```bash\n $ cargo test\n```\n\nNote that [BoringSSL], which is used to implement QUIC's cryptographic handshake\nbased on TLS, needs to be built and linked to quiche. This is done automatically\nby the [boring-sys] crate when building with cargo, but requires the `cmake`\ncommand to be available during the build process.\n\nOn Windows [NASM](https://www.nasm.us/) is also required. The [official BoringSSL\ndocumentation](https://github.com/google/boringssl/blob/master/BUILDING.md) has\nmore details.\n\nIn alternative you can use your own custom build of BoringSSL by configuring\nthe BoringSSL directory with the ``BORING_BSSL_PATH`` environment variable:\n\n```bash\n $ BORING_BSSL_PATH=\"/path/to/boringssl\" cargo build --examples\n```\n\n[BoringSSL]: https://boringssl.googlesource.com/boringssl/\n[boring-sys]: https://crates.io/crates/boring-sys\n\n##",
   "releases": [
+    {
+      "name": "☃️ 0.30.2",
+      "tag": "0.30.2",
+      "url": "https://github.com/cloudflare/quiche/releases/tag/0.30.2",
+      "publishedAt": "2026-12-18T18:30:15Z",
+      "prerelease": false,
+      "body": "**Highlights**\r\n\r\n- Fixed stalls during connection migration and stream completion.\r\n- Improved packet pacing and loss recovery, and fixed congestion control overflows on 32-bit platforms.\r\n- Added a [connection statistic for handshake data sent](https://docs.rs/quiche/0.30.2/quiche/struct.Stats.html#structfield.handshake_sent_bytes).\r\n\r\nFull changelog at [0.30.1...0.30.2](https://github.com/cloudflare/quiche/compare/0.30.1...0.30.2)\r\n",
+      "downloads": 0,
+      "reactions": 2
+    },
     {
       "name": "🏁 0.30.1",
       "tag": "0.30.1",
@@ -318,16 +333,6 @@
       "body": "**⚠️ Security**:\r\n\r\n- Fixed a use-after-free in `quiche_connection_id_iter_next()`, which is part of quiche's C FFI API. The iterator previously returned a pointer to a cloned connection ID whose backing storage was dropped before the caller could read it. It now returns pointers to connection IDs owned by the iterator.\r\n- Fixed a use-after-free in `quiche_conn_retired_scid_next()`, which is also part of the C FFI API. The function previously returned a pointer to a retired source connection ID whose backing storage was dropped before the caller could read it. It has been replaced by `quiche_conn_retired_scid_iter()`, which drains retired source connection IDs into an iterator before exposing them to callers.\r\n\r\nThe C FFI API is disabled by default via the `ffi` feature. The normal Rust API is not affected by these issues.\r\n\r\n**Breaking changes**:\r\n\r\n- The C API function `quiche_conn_retired_scid_next()` was removed and replaced with `quiche_conn_retired_scid_iter()` to avoid returning pointers to temporary memory. Applications using `quiche_conn_retired_scid_next()` should call `quiche_conn_retired_scid_iter(conn)`, iterate with `quiche_connection_id_iter_next()`, and release the ",
       "downloads": 0,
       "reactions": 4
-    },
-    {
-      "name": "🩹 0.29.1",
-      "tag": "0.29.1",
-      "url": "https://github.com/cloudflare/quiche/releases/tag/0.29.1",
-      "publishedAt": "2026-06-18T14:10:44Z",
-      "prerelease": false,
-      "body": "**Highlights**:\r\n\r\n- Added [`Connection::stream_closed()`](https://docs.rs/quiche/0.29.1/quiche/struct.Connection.html#method.stream_closed) to query whether a stream is fully closed.\r\n- Fixed bandwidth arithmetic overflow in recovery and pacing calculations at high bandwidth or over long time periods.\r\n- Fixed PTO retransmission bookkeeping so consecutive PTOs do not duplicate pending lost frames, while preserving overflow protection.\r\n- Increased the PTO backoff cap to allow longer exponential backoff before hitting the cap.\r\n- Fixed HTTP/3 stream cleanup when the local send side finishes before the receive side, avoiding stream state leaks.\r\n- Late `PRIORITY_UPDATE` frames for closed streams are now ignored instead of recreating HTTP/3 stream state.\r\n- Other bug fixes and performance improvements.\r\n\r\nFull changelog at [0.29.0...0.29.1](https://github.com/cloudflare/quiche/compare/0.29.0...0.29.1)\r\n",
-      "downloads": 0,
-      "reactions": 1
     }
   ],
   "contributors": [
@@ -335,7 +340,7 @@
       "login": "ghedo",
       "url": "https://github.com/ghedo",
       "avatarUrl": "https://avatars.githubusercontent.com/u/117643?v=4",
-      "contributions": 1432
+      "contributions": 1435
     },
     {
       "login": "LPardue",
@@ -396,22 +401,22 @@
   "firstCommitAt": "2018-10-16T20:08:00Z",
   "recentIssues": [
     {
-      "number": 2943,
-      "title": "Server does not send 0.5-RTT data",
-      "url": "https://github.com/cloudflare/quiche/issues/2943",
-      "createdAt": "2026-12-07T14:52:49Z",
+      "number": 3028,
+      "title": "Server never resends the rest of its ServerHello once the congestion window is full of Handshake packets the client cannot acknowledge",
+      "url": "https://github.com/cloudflare/quiche/issues/3028",
+      "createdAt": "2026-12-26T03:25:59Z",
       "comments": 0,
       "labels": [],
-      "author": "birneee"
+      "author": "evansims"
     },
     {
-      "number": 2942,
-      "title": "ACK-only packets on an unvalidated path are padded to 1200 bytes",
-      "url": "https://github.com/cloudflare/quiche/issues/2942",
-      "createdAt": "2026-12-07T14:52:47Z",
+      "number": 3027,
+      "title": "Enhancement: bound and clean up HTTP/0.9 partial request lines in quiche-server",
+      "url": "https://github.com/cloudflare/quiche/issues/3027",
+      "createdAt": "2026-12-25T07:41:36Z",
       "comments": 0,
       "labels": [],
-      "author": "birneee"
+      "author": "wallace0409"
     }
   ],
   "punchCard": [
@@ -588,7 +593,7 @@
     {
       "day": 1,
       "hour": 10,
-      "commits": 27
+      "commits": 28
     },
     {
       "day": 1,
@@ -603,7 +608,7 @@
     {
       "day": 1,
       "hour": 13,
-      "commits": 40
+      "commits": 42
     },
     {
       "day": 1,
@@ -973,7 +978,7 @@
     {
       "day": 4,
       "hour": 15,
-      "commits": 57
+      "commits": 58
     },
     {
       "day": 4,
@@ -1078,7 +1083,7 @@
     {
       "day": 5,
       "hour": 12,
-      "commits": 37
+      "commits": 38
     },
     {
       "day": 5,
@@ -1108,7 +1113,7 @@
     {
       "day": 5,
       "hour": 18,
-      "commits": 19
+      "commits": 21
     },
     {
       "day": 5,
@@ -1258,11 +1263,67 @@
   ],
   "contributorCount": 161,
   "participation": {
-    "all": 319,
+    "all": 317,
     "owner": 0,
-    "community": 319
+    "community": 317
   },
   "recentCommits": [
+    {
+      "sha": "39247d7",
+      "message": "quiche: release 0.30.2",
+      "url": "https://github.com/cloudflare/quiche/commit/39247d722b59b470723cc4dad51ed2bad9f63d46",
+      "date": "2026-12-18T18:16:30Z",
+      "author": "ghedo",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/117643?v=4"
+    },
+    {
+      "sha": "a1ecc45",
+      "message": "qlog: release 0.18.3",
+      "url": "https://github.com/cloudflare/quiche/commit/a1ecc45cc56d8574de4c6b4051ecc7b60e6864ba",
+      "date": "2026-12-18T18:16:22Z",
+      "author": "ghedo",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/117643?v=4"
+    },
+    {
+      "sha": "06749c8",
+      "message": "tokio-quiche: wake the packet router when the accept stream is dropped",
+      "url": "https://github.com/cloudflare/quiche/commit/06749c8ad50071e5b4f1f3beda61ae99ef0315a5",
+      "date": "2026-12-14T18:23:21Z",
+      "author": "cf-rhett",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/164098248?v=4"
+    },
+    {
+      "sha": "2966994",
+      "message": "tokio-quiche: bound the client request retry backlog",
+      "url": "https://github.com/cloudflare/quiche/commit/29669949d10195c6049879e3e16c9398be76c496",
+      "date": "2026-12-14T18:23:21Z",
+      "author": "cf-rhett",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/164098248?v=4"
+    },
+    {
+      "sha": "db2b1d7",
+      "message": "tokio-quiche: fall back to unsegmented sends when UDP GSO fails with EIO",
+      "url": "https://github.com/cloudflare/quiche/commit/db2b1d713b4c80fb9476ecde166da3402a1a4d24",
+      "date": "2026-12-10T20:02:37Z",
+      "author": "cf-rhett",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/164098248?v=4"
+    },
+    {
+      "sha": "4e95b2c",
+      "message": "docs: consolidate contributor guidelines in AGENTS.md",
+      "url": "https://github.com/cloudflare/quiche/commit/4e95b2ce3c003ea7451d11b263ec8867d9f17d3d",
+      "date": "2026-12-14T10:42:32Z",
+      "author": "ghedo",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/117643?v=4"
+    },
+    {
+      "sha": "21ef07c",
+      "message": "recovery: reset pacer burst tokens after idle",
+      "url": "https://github.com/cloudflare/quiche/commit/21ef07c0cea99a11b70b7a70811f72438b0fd1df",
+      "date": "2026-08-28T17:48:38Z",
+      "author": "estcarisimo",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/32495768?v=4"
+    },
     {
       "sha": "5a6e572",
       "message": "tokio-quiche: report why a client handshake closed",
@@ -1286,62 +1347,6 @@
       "date": "2026-11-23T17:36:09Z",
       "author": "cf-rhett",
       "avatarUrl": "https://avatars.githubusercontent.com/u/164098248?v=4"
-    },
-    {
-      "sha": "e925f00",
-      "message": "tokio-quiche: batch UDP sends with USO on Windows",
-      "url": "https://github.com/cloudflare/quiche/commit/e925f004d61377c8235ba1481e7cde0f8c73d825",
-      "date": "2026-11-23T17:36:09Z",
-      "author": "cf-rhett",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/164098248?v=4"
-    },
-    {
-      "sha": "58d6510",
-      "message": "tokio-quiche: record QUIC handshake flights in audit stats",
-      "url": "https://github.com/cloudflare/quiche/commit/58d65105405602d4611d1b27af9862ee05976ddf",
-      "date": "2026-12-08T11:14:57Z",
-      "author": "ghedo",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/117643?v=4"
-    },
-    {
-      "sha": "2cd3578",
-      "message": "tokio-quiche: batch UDP receives with recvmsg_x on macOS",
-      "url": "https://github.com/cloudflare/quiche/commit/2cd3578565c76887eba6bae6073c16b61c6b9f8c",
-      "date": "2026-12-08T13:25:24Z",
-      "author": "cf-rhett",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/164098248?v=4"
-    },
-    {
-      "sha": "0df9409",
-      "message": "tokio-quiche: batch UDP sends with sendmsg_x on macOS",
-      "url": "https://github.com/cloudflare/quiche/commit/0df94097a9aaf0acead9e0271bf04bb946386b6f",
-      "date": "2026-11-24T12:50:23Z",
-      "author": "cf-rhett",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/164098248?v=4"
-    },
-    {
-      "sha": "446746d",
-      "message": "qlog-dancer: minimize work on pending plot",
-      "url": "https://github.com/cloudflare/quiche/commit/446746d52ab96772b0d7cfeda80db6bdaa244bf2",
-      "date": "2026-03-16T08:04:37Z",
-      "author": "LPardue",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/6571445?v=4"
-    },
-    {
-      "sha": "4fe4a71",
-      "message": "recovery: apply startup pacing gain to BBR first-ACK pacing rate",
-      "url": "https://github.com/cloudflare/quiche/commit/4fe4a711e1e58b884904bcebf4008bf0ca0a6a4f",
-      "date": "2026-08-28T19:53:39Z",
-      "author": "estcarisimo",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/32495768?v=4"
-    },
-    {
-      "sha": "376155c",
-      "message": "tls: match BoringSSL return type for ERR_error_string_n (#2909)",
-      "url": "https://github.com/cloudflare/quiche/commit/376155c73df9aa7a541a1ca5386f7c868e565587",
-      "date": "2026-12-08T22:25:45Z",
-      "author": "lexoliu",
-      "avatarUrl": "https://avatars.githubusercontent.com/u/50535010?v=4"
     }
   ],
   "fileTree": [
@@ -1462,7 +1467,7 @@
     {
       "name": "AGENTS.md",
       "type": "file",
-      "size": 7264,
+      "size": 2815,
       "url": "https://github.com/cloudflare/quiche/blob/master/AGENTS.md"
     },
     {
@@ -1540,117 +1545,110 @@
   ],
   "workflowRuns": [
     {
-      "name": "cargo in /fuzz - Update #1780498023",
-      "status": "success",
-      "url": "https://github.com/cloudflare/quiche/actions/runs/48787855390",
+      "name": "Bonk",
+      "status": "skipped",
+      "url": "https://github.com/cloudflare/quiche/actions/runs/52105131541",
       "branch": "master",
-      "updatedAt": "2026-12-11T13:02:01Z"
-    },
-    {
-      "name": "Stable",
-      "status": "success",
-      "url": "https://github.com/cloudflare/quiche/actions/runs/48778302564",
-      "branch": "fix-pto-backoff-address-validation",
-      "updatedAt": "2026-12-11T12:17:47Z"
+      "updatedAt": "2026-12-27T11:59:24Z"
     },
     {
       "name": "Semgrep OSS scan",
-      "status": "success",
-      "url": "https://github.com/cloudflare/quiche/actions/runs/48778302503",
-      "branch": "fix-pto-backoff-address-validation",
-      "updatedAt": "2026-12-11T12:01:40Z"
+      "status": "action_required",
+      "url": "https://github.com/cloudflare/quiche/actions/runs/52105018572",
+      "branch": "retrans-docs",
+      "updatedAt": "2026-12-27T11:58:10Z"
     },
     {
       "name": "Nightly",
-      "status": "success",
-      "url": "https://github.com/cloudflare/quiche/actions/runs/48778302485",
-      "branch": "fix-pto-backoff-address-validation",
-      "updatedAt": "2026-12-11T12:07:05Z"
+      "status": "action_required",
+      "url": "https://github.com/cloudflare/quiche/actions/runs/52105018569",
+      "branch": "retrans-docs",
+      "updatedAt": "2026-12-27T11:58:10Z"
     },
     {
-      "name": "Bonk",
+      "name": "Stable",
       "status": "action_required",
-      "url": "https://github.com/cloudflare/quiche/actions/runs/48778037059",
-      "branch": "fix-pto-backoff-address-validation",
-      "updatedAt": "2026-12-11T11:58:43Z"
+      "url": "https://github.com/cloudflare/quiche/actions/runs/52105018567",
+      "branch": "retrans-docs",
+      "updatedAt": "2026-12-27T11:58:10Z"
     }
   ],
   "recentPulls": [
     {
-      "number": 2955,
-      "title": "apps: send the full ClientHello before polling in clients",
-      "url": "https://github.com/cloudflare/quiche/pull/2955",
+      "number": 3035,
+      "title": "quiche: document retrans as a count of frames",
+      "url": "https://github.com/cloudflare/quiche/pull/3035",
       "state": "open",
-      "updatedAt": "2026-12-11T14:05:52Z",
-      "author": "ghedo",
+      "updatedAt": "2026-12-27T11:59:12Z",
+      "author": "buckleson",
       "draft": false
     },
     {
-      "number": 2752,
-      "title": "Keep the PTO backoff until the peer validates our address",
-      "url": "https://github.com/cloudflare/quiche/pull/2752",
+      "number": 3034,
+      "title": "feat(quiche): expose the current pacing rate per path",
+      "url": "https://github.com/cloudflare/quiche/pull/3034",
       "state": "open",
-      "updatedAt": "2026-12-11T12:00:23Z",
-      "author": "Shubham-Padkonde",
+      "updatedAt": "2026-12-26T22:55:11Z",
+      "author": "JohnAdib",
       "draft": false
     },
     {
-      "number": 2949,
-      "title": "recovery: reset pacer burst tokens after idle",
-      "url": "https://github.com/cloudflare/quiche/pull/2949",
+      "number": 3030,
+      "title": "quiche: reject ACKs for unaccepted 0-RTT packets",
+      "url": "https://github.com/cloudflare/quiche/pull/3030",
       "state": "open",
-      "updatedAt": "2026-12-11T11:01:13Z",
-      "author": "estcarisimo",
+      "updatedAt": "2026-12-26T15:21:49Z",
+      "author": "boudyai",
       "draft": false
     },
     {
-      "number": 2954,
-      "title": "qlog: add EventImportance for http3 parameters restored",
-      "url": "https://github.com/cloudflare/quiche/pull/2954",
+      "number": 3031,
+      "title": "recovery: cap initial cwnd per RFC 9002 and reset on MDS decrease",
+      "url": "https://github.com/cloudflare/quiche/pull/3031",
       "state": "open",
-      "updatedAt": "2026-12-11T03:52:11Z",
-      "author": "flawand",
+      "updatedAt": "2026-12-26T15:21:44Z",
+      "author": "boudyai",
       "draft": false
     },
     {
-      "number": 2534,
-      "title": "Implement PMTU_RAISE_TIMER for PMTUD re-probing",
-      "url": "https://github.com/cloudflare/quiche/pull/2534",
+      "number": 3032,
+      "title": "recovery: schedule PTO probes for eligible in-flight packet spaces",
+      "url": "https://github.com/cloudflare/quiche/pull/3032",
       "state": "open",
-      "updatedAt": "2026-12-11T03:48:05Z",
-      "author": "cf-rhett",
+      "updatedAt": "2026-12-26T15:21:28Z",
+      "author": "boudyai",
       "draft": false
     },
     {
-      "number": 2952,
-      "title": "tokio-quiche: fall back to unsegmented sends when UDP GSO fails with EIO",
-      "url": "https://github.com/cloudflare/quiche/pull/2952",
+      "number": 3033,
+      "title": "stream: track SendBuf retransmissions separately to avoid quadratic emit",
+      "url": "https://github.com/cloudflare/quiche/pull/3033",
       "state": "open",
-      "updatedAt": "2026-12-11T03:02:05Z",
-      "author": "cf-rhett",
+      "updatedAt": "2026-12-26T15:21:16Z",
+      "author": "boudyai",
       "draft": false
     },
     {
-      "number": 2838,
-      "title": "tokio-quiche: register UDP drop metric only on Linux",
-      "url": "https://github.com/cloudflare/quiche/pull/2838",
-      "state": "closed",
-      "updatedAt": "2026-12-11T03:00:41Z",
-      "author": "cf-rhett",
+      "number": 2996,
+      "title": "Account for Initial packet padding in anti-amplification budget",
+      "url": "https://github.com/cloudflare/quiche/pull/2996",
+      "state": "open",
+      "updatedAt": "2026-12-26T10:25:29Z",
+      "author": "BoBppy",
       "draft": false
     },
     {
-      "number": 2901,
-      "title": "tokio-quiche: report why a client handshake closed",
-      "url": "https://github.com/cloudflare/quiche/pull/2901",
-      "state": "merged",
-      "updatedAt": "2026-12-11T01:36:50Z",
-      "author": "cf-rhett",
+      "number": 2867,
+      "title": "fix(http09): resume partially written request lines",
+      "url": "https://github.com/cloudflare/quiche/pull/2867",
+      "state": "open",
+      "updatedAt": "2026-12-26T09:52:46Z",
+      "author": "aspire488",
       "draft": false
     }
   ],
   "branchCount": 154,
-  "tagCount": 149,
+  "tagCount": 150,
   "community": {
     "healthPercentage": 87,
     "hasCodeOfConduct": true,
@@ -1659,14 +1657,14 @@
     "hasPullRequestTemplate": false
   },
   "fundingLinks": [],
-  "openIssuesOnly": 172,
-  "openPRs": 225,
-  "releaseCount": 52,
+  "openIssuesOnly": 184,
+  "openPRs": 283,
+  "releaseCount": 53,
   "discussionsEnabled": false,
   "discussionCount": 0,
   "discussions": [],
-  "closedIssues": 675,
-  "mergedPRs": 1519,
+  "closedIssues": 677,
+  "mergedPRs": 1524,
   "environmentCount": 1,
   "isFork": false,
   "isInOrganization": true,
@@ -1676,22 +1674,10 @@
     "url": "https://github.com/cloudflare/.github/blob/master/CODE_OF_CONDUCT.md"
   },
   "latestRelease": {
-    "tag": "0.30.1",
-    "publishedAt": "2026-11-10T11:34:15Z"
+    "tag": "0.30.2",
+    "publishedAt": "2026-12-18T18:30:15Z"
   },
   "commitActivity": [
-    {
-      "week": "2025-12-14",
-      "commits": 7
-    },
-    {
-      "week": "2025-12-21",
-      "commits": 0
-    },
-    {
-      "week": "2025-12-28",
-      "commits": 0
-    },
     {
       "week": "2026-01-04",
       "commits": 5
@@ -1826,7 +1812,7 @@
     },
     {
       "week": "2026-08-23",
-      "commits": 1
+      "commits": 2
     },
     {
       "week": "2026-08-30",
@@ -1886,94 +1872,22 @@
     },
     {
       "week": "2026-12-06",
-      "commits": 3
+      "commits": 4
+    },
+    {
+      "week": "2026-12-13",
+      "commits": 5
+    },
+    {
+      "week": "2026-12-20",
+      "commits": 0
+    },
+    {
+      "week": "2026-12-27",
+      "commits": 0
     }
   ],
   "contributionDays": [
-    {
-      "date": "2025-12-14",
-      "count": 0
-    },
-    {
-      "date": "2025-12-15",
-      "count": 1
-    },
-    {
-      "date": "2025-12-16",
-      "count": 1
-    },
-    {
-      "date": "2025-12-17",
-      "count": 2
-    },
-    {
-      "date": "2025-12-18",
-      "count": 3
-    },
-    {
-      "date": "2025-12-19",
-      "count": 0
-    },
-    {
-      "date": "2025-12-20",
-      "count": 0
-    },
-    {
-      "date": "2025-12-21",
-      "count": 0
-    },
-    {
-      "date": "2025-12-22",
-      "count": 0
-    },
-    {
-      "date": "2025-12-23",
-      "count": 0
-    },
-    {
-      "date": "2025-12-24",
-      "count": 0
-    },
-    {
-      "date": "2025-12-25",
-      "count": 0
-    },
-    {
-      "date": "2025-12-26",
-      "count": 0
-    },
-    {
-      "date": "2025-12-27",
-      "count": 0
-    },
-    {
-      "date": "2025-12-28",
-      "count": 0
-    },
-    {
-      "date": "2025-12-29",
-      "count": 0
-    },
-    {
-      "date": "2025-12-30",
-      "count": 0
-    },
-    {
-      "date": "2025-12-31",
-      "count": 0
-    },
-    {
-      "date": "2026-01-01",
-      "count": 0
-    },
-    {
-      "date": "2026-01-02",
-      "count": 0
-    },
-    {
-      "date": "2026-01-03",
-      "count": 0
-    },
     {
       "date": "2026-01-04",
       "count": 0
@@ -2920,7 +2834,7 @@
     },
     {
       "date": "2026-08-28",
-      "count": 1
+      "count": 2
     },
     {
       "date": "2026-08-29",
@@ -3336,7 +3250,7 @@
     },
     {
       "date": "2026-12-10",
-      "count": 0
+      "count": 1
     },
     {
       "date": "2026-12-11",
@@ -3345,10 +3259,94 @@
     {
       "date": "2026-12-12",
       "count": 0
+    },
+    {
+      "date": "2026-12-13",
+      "count": 0
+    },
+    {
+      "date": "2026-12-14",
+      "count": 3
+    },
+    {
+      "date": "2026-12-15",
+      "count": 0
+    },
+    {
+      "date": "2026-12-16",
+      "count": 0
+    },
+    {
+      "date": "2026-12-17",
+      "count": 0
+    },
+    {
+      "date": "2026-12-18",
+      "count": 2
+    },
+    {
+      "date": "2026-12-19",
+      "count": 0
+    },
+    {
+      "date": "2026-12-20",
+      "count": 0
+    },
+    {
+      "date": "2026-12-21",
+      "count": 0
+    },
+    {
+      "date": "2026-12-22",
+      "count": 0
+    },
+    {
+      "date": "2026-12-23",
+      "count": 0
+    },
+    {
+      "date": "2026-12-24",
+      "count": 0
+    },
+    {
+      "date": "2026-12-25",
+      "count": 0
+    },
+    {
+      "date": "2026-12-26",
+      "count": 0
+    },
+    {
+      "date": "2026-12-27",
+      "count": 0
+    },
+    {
+      "date": "2026-12-28",
+      "count": 0
+    },
+    {
+      "date": "2026-12-29",
+      "count": 0
+    },
+    {
+      "date": "2026-12-30",
+      "count": 0
+    },
+    {
+      "date": "2026-12-31",
+      "count": 0
+    },
+    {
+      "date": "2027-01-01",
+      "count": 0
+    },
+    {
+      "date": "2027-01-02",
+      "count": 0
     }
   ],
   "factsVersion": 3,
-  "factsUpdatedAt": "2026-12-11T16:41:44.524Z",
+  "factsUpdatedAt": "2026-12-27T12:10:21.183Z",
   "starHistory": {
     "version": 2,
     "points": [
@@ -5003,21 +5001,6 @@
   },
   "codeFrequency": [
     {
-      "week": "2025-12-14",
-      "additions": 515,
-      "deletions": 246
-    },
-    {
-      "week": "2025-12-21",
-      "additions": 0,
-      "deletions": 0
-    },
-    {
-      "week": "2025-12-28",
-      "additions": 0,
-      "deletions": 0
-    },
-    {
       "week": "2026-01-04",
       "additions": 800,
       "deletions": 4584
@@ -5184,8 +5167,8 @@
     },
     {
       "week": "2026-08-23",
-      "additions": 38,
-      "deletions": 37
+      "additions": 201,
+      "deletions": 100
     },
     {
       "week": "2026-08-30",
@@ -5259,11 +5242,31 @@
     },
     {
       "week": "2026-12-06",
-      "additions": 532,
-      "deletions": 41
+      "additions": 667,
+      "deletions": 68
+    },
+    {
+      "week": "2026-12-13",
+      "additions": 214,
+      "deletions": 804
+    },
+    {
+      "week": "2026-12-20",
+      "additions": 0,
+      "deletions": 0
+    },
+    {
+      "week": "2026-12-27",
+      "additions": 0,
+      "deletions": 0
     }
   ],
   "changelog": [
+    {
+      "date": "2026-12-27",
+      "type": "release",
+      "summary": "New release 0.30.2 (previously 0.30.1)."
+    },
     {
       "date": "2026-11-18",
       "type": "release",
