@@ -315,6 +315,11 @@
       "date": "2026-12-28",
       "stars": 104,
       "forks": 0
+    },
+    {
+      "date": "2027-01-01",
+      "stars": 104,
+      "forks": 0
     }
   ],
   "trendingHistory": [
@@ -352,7 +357,7 @@
   "pushedAt": "2026-07-13T22:26:01Z",
   "defaultBranch": "main",
   "archived": false,
-  "updatedAt": "2026-12-28T20:58:00.318Z",
+  "updatedAt": "2027-01-01T14:00:07.298Z",
   "languages": {
     "Python": 816663,
     "HTML": 40942,
@@ -372,7 +377,7 @@
   ],
   "releases": [],
   "commitCount": 15,
-  "readmeHtml": "<div id=\"readme\" class=\"md\" data-path=\"README.md\"><article class=\"markdown-body entry-content container-lg\" itemprop=\"text\"><div class=\"markdown-heading\" dir=\"auto\"><h1 class=\"heading-element\" dir=\"auto\">Aegil</h1></div>\n<blockquote>\n<p dir=\"auto\"><strong>English</strong> | <a href=\"https://github.com/pro-deploy/aegil/blob/main/README.ru.md\">Русский</a></p>\n</blockquote>\n<p dir=\"auto\">An autonomous Site Reliability Engineering (SRE) and DevOps agent for Kubernetes with\ndeterministic log analysis. The product connects to any cluster and to logging and monitoring\nsystems, observes state on its own, diagnoses problems from facts and remediates infrastructure\nissues, while the operator talks to it through an ordinary natural-language chat. The language\nmodel acts through real tools (cluster commands and node commands), but operates within\ndeterministic bounds: a command-danger classifier, guards against looping, confirmation for\nirreversible actions, and a full audit trail.</p>\n<p dir=\"auto\">The product was carved out as a standalone offering from an audio-processing platform where it\ngrew (decisions ADR-0032 logging and RCA, ADR-0033 the panel, ADR-0037/0038 the autonomous agent,\nADR-0041 the command executor and node-agent, see docs/adr). The extraction boundary is described\nin docs/BOUNDARY.md.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">What it does</h2></div>\n<p dir=\"auto\">It observes the cluster (pods, nodes, events), the nodes (disks, processor, memory, processes via\nthe privileged node-agent), the logs (Loki) and the traces (Tempo, optional). The deterministic\nRoot Cause Analysis (RCA) pipeline normalizes logs, aggregates facts in a single pass, runs a\ncatalog of detectors, computes confidence and assembles a verdict with an evidence registry in\nwhich every assertion rests on a verbatim quote from a log line. A lightweight trained SetFit\nclassifier routes requests and is further trained on the hard cases escalated to the large model\n(active learning). Incidents are stored permanently with an explicit lifecycle. The chat agent\nunderstands an arbitrary request, inspects and repairs on its own, and explains every step.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Components</h2></div>\n<p dir=\"auto\">The product is four images plus an optional observability stack.</p>\n<p dir=\"auto\"><code>services/node-agent</code> is a privileged DaemonSet that executes commands on node hosts through\nnsenter strictly as an argument list without a shell, is closed off by a token, and is not\npublished externally. It gives the agent root on the nodes for disk cleanup, process inspection\nand memory inspection.</p>\n<p dir=\"auto\"><code>services/agent-panel</code> is a FastAPI panel: the chat interface, the agentic tool-use loop\n(agent_exec), the deterministic policy classifier (policy), the anti-looping guards (guards), the\nincident center (incidents), the cluster client (k8s), the status summaries (status), and the\nalert catalog and autopilot (alerts, autopilot). Clients of external systems are separated into\nllm.py and rca_client.py, and the application actions of the target application into the optional\napp_adapter.py.</p>\n<p dir=\"auto\"><code>services/rca</code> is the deterministic log-analysis service: normalization, aggregator, detectors,\nscoring, verdict, and the routing cascade with active learning.</p>\n<p dir=\"auto\"><code>services/rca-trainer</code> is a CronJob that further trains the SetFit classifier on accumulated\nexamples and uploads the model to object storage.</p>\n<p dir=\"auto\">The observability stack (Loki, Alloy, Tempo, OpenTelemetry Collector, Grafana) in deploy/k8s is\noptional: if you already have Loki and Grafana, connect the product to them rather than deploying\nyour own.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">What it connects to</h2></div>\n<p dir=\"auto\">Kubernetes (in-cluster service account or kubeconfig), a Loki log store (query_range), a language\nmodel over a compatible protocol (vLLM, Ollama or another proxy that returns text on\nPOST /completion), optionally Tempo and OpenTelemetry for traces, and object storage for the\ntrained model. Everything is set through environment variables, see .env.example.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Autonomy model and safety</h2></div>\n<p dir=\"auto\">By default the agent runs in a dry run: it observes and escalates but does not act until\nAGENT_AUTONOMOUS is enabled. In autonomous mode, reads and safe repairs (restarting services from\nthe allowlist, cleaning up a node, returning tasks to the queue) run immediately, while finance\nand destructive actions (deleting data, dropping tables, tearing down volumes) always require\noperator confirmation. The class of every command is decided by the deterministic classifier in\npolicy.py outside the model, so the model cannot bypass confirmation, and an unknown mutating\ncommand is treated as dangerous. Guards limit the rate of actions, impose cooldowns, trip a\ncircuit breaker after a streak of failures, and an oscillation detector blocks cross pairs. Every\nexecution is written to the audit trail. There is a manual mode in which the agent gathers facts\nand proposes options, and the operator picks one or supplies their own command.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Deployment</h2></div>\n<p dir=\"auto\">Build and publish the images (set REGISTRY):</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"REGISTRY=registry.example.com:5000 deploy/build.sh\"><pre>REGISTRY=registry.example.com:5000 deploy/build.sh</pre></div>\n<p dir=\"auto\">In deploy/k8s/*.yaml replace the REGISTRY_PLACEHOLDER placeholder with your registry, and check\nthe namespace, the storage class and the node-role label against your cluster (the manifests were\ncarried over from the original platform and need review). Create the panel and node-agent secrets:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"kubectl -n aegil create secret generic panel-secrets \\\n  --from-literal=PANEL_OPERATORS=&quot;admin:$(openssl rand -hex 24)&quot;\nTOK=$(openssl rand -hex 24)\nkubectl -n aegil create secret generic nodeagent-secrets --from-literal=NODEAGENT_TOKEN=&quot;$TOK&quot;\nkubectl -n aegil patch secret panel-secrets --type merge \\\n  -p &quot;{\\&quot;stringData\\&quot;:{\\&quot;NODEAGENT_TOKEN\\&quot;:\\&quot;$TOK\\&quot;}}&quot;\nkubectl apply -f deploy/k8s/\"><pre>kubectl -n aegil create secret generic panel-secrets \\\n  --from-literal=PANEL_OPERATORS=<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>admin:<span class=\"pl-s\"><span class=\"pl-pds\">$(</span>openssl rand -hex 24<span class=\"pl-pds\">)</span></span><span class=\"pl-pds\">\"</span></span>\nTOK=<span class=\"pl-s\"><span class=\"pl-pds\">$(</span>openssl rand -hex 24<span class=\"pl-pds\">)</span></span>\nkubectl -n aegil create secret generic nodeagent-secrets --from-literal=NODEAGENT_TOKEN=<span class=\"pl-s\"><span class=\"pl-pds\">\"</span><span class=\"pl-smi\">$TOK</span><span class=\"pl-pds\">\"</span></span>\nkubectl -n aegil patch secret panel-secrets --type merge \\\n  -p <span class=\"pl-s\"><span class=\"pl-pds\">\"</span>{<span class=\"pl-cce\">\\\"</span>stringData<span class=\"pl-cce\">\\\"</span>:{<span class=\"pl-cce\">\\\"</span>NODEAGENT_TOKEN<span class=\"pl-cce\">\\\"</span>:<span class=\"pl-cce\">\\\"</span><span class=\"pl-smi\">$TOK</span><span class=\"pl-cce\">\\\"</span>}}<span class=\"pl-pds\">\"</span></span>\nkubectl apply -f deploy/k8s/</pre></div>\n<p dir=\"auto\">The panel is not exposed externally. Access it through a tunnel:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"kubectl -n aegil port-forward svc/agent-panel 9109:9109\"><pre>kubectl -n aegil port-forward svc/agent-panel 9109:9109</pre></div>\n<p dir=\"auto\">and open <a href=\"http://127.0.0.1:9109\" rel=\"nofollow\">http://127.0.0.1:9109</a> in a browser, logging in with an operator token.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Tests</h2></div>\n<p dir=\"auto\">All components are covered by tests that need no network and no external dependencies:</p>\n<div class=\"highlight highlight-source-shell notranslate position-relative overflow-auto\" dir=\"auto\" data-snippet-clipboard-copy-content=\"cd services/agent-panel &amp;&amp; for t in test_*.py; do python3 &quot;$t&quot;; done\ncd ../rca &amp;&amp; for t in test_*.py; do python3 &quot;$t&quot;; done\ncd ../node-agent &amp;&amp; python3 test_node_agent.py\ncd ../rca-trainer &amp;&amp; for t in test_*.py; do python3 &quot;$t&quot;; done\"><pre><span class=\"pl-c1\">cd</span> services/agent-panel <span class=\"pl-k\">&amp;&amp;</span> <span class=\"pl-k\">for</span> <span class=\"pl-smi\">t</span> <span class=\"pl-k\">in</span> test_<span class=\"pl-k\">*</span>.py<span class=\"pl-k\">;</span> <span class=\"pl-k\">do</span> python3 <span class=\"pl-s\"><span class=\"pl-pds\">\"</span><span class=\"pl-smi\">$t</span><span class=\"pl-pds\">\"</span></span><span class=\"pl-k\">;</span> <span class=\"pl-k\">done</span>\n<span class=\"pl-c1\">cd</span> ../rca <span class=\"pl-k\">&amp;&amp;</span> <span class=\"pl-k\">for</span> <span class=\"pl-smi\">t</span> <span class=\"pl-k\">in</span> test_<span class=\"pl-k\">*</span>.py<span class=\"pl-k\">;</span> <span class=\"pl-k\">do</span> python3 <span class=\"pl-s\"><span class=\"pl-pds\">\"</span><span class=\"pl-smi\">$t</span><span class=\"pl-pds\">\"</span></span><span class=\"pl-k\">;</span> <span class=\"pl-k\">done</span>\n<span class=\"pl-c1\">cd</span> ../node-agent <span class=\"pl-k\">&amp;&amp;</span> python3 test_node_agent.py\n<span class=\"pl-c1\">cd</span> ../rca-trainer <span class=\"pl-k\">&amp;&amp;</span> <span class=\"pl-k\">for</span> <span class=\"pl-smi\">t</span> <span class=\"pl-k\">in</span> test_<span class=\"pl-k\">*</span>.py<span class=\"pl-k\">;</span> <span class=\"pl-k\">do</span> python3 <span class=\"pl-s\"><span class=\"pl-pds\">\"</span><span class=\"pl-smi\">$t</span><span class=\"pl-pds\">\"</span></span><span class=\"pl-k\">;</span> <span class=\"pl-k\">done</span></pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Status</h2></div>\n<p dir=\"auto\">Version 0.1.0, extraction from the original platform. The core (observation, RCA, agent,\nnode-agent) works and is covered by tests. Still to be finished for a clean product: full\nparameterization of detectors and alert thresholds, review of the carried-over manifests against a\nspecific cluster, a Helm chart, and documentation of the application-adapter contract.</p>\n</article></div>",
+  "readmeHtml": "<div id=\"readme\" class=\"md\" data-path=\"README.md\"><article class=\"markdown-body entry-content container-lg\" itemprop=\"text\"><div class=\"markdown-heading\" dir=\"auto\"><h1 class=\"heading-element\" dir=\"auto\">Aegil</h1></div>\n<blockquote>\n<p dir=\"auto\"><strong>English</strong> | <a href=\"https://github.com/pro-deploy/aegil/blob/main/README.ru.md\">Русский</a></p>\n</blockquote>\n<p dir=\"auto\">An autonomous Site Reliability Engineering (SRE) and DevOps agent for Kubernetes with\ndeterministic log analysis. The product connects to any cluster and to logging and monitoring\nsystems, observes state on its own, diagnoses problems from facts and remediates infrastructure\nissues, while the operator talks to it through an ordinary natural-language chat. The language\nmodel acts through real tools (cluster commands and node commands), but operates within\ndeterministic bounds: a command-danger classifier, guards against looping, confirmation for\nirreversible actions, and a full audit trail.</p>\n<p dir=\"auto\">The product was carved out as a standalone offering from an audio-processing platform where it\ngrew (decisions ADR-0032 logging and RCA, ADR-0033 the panel, ADR-0037/0038 the autonomous agent,\nADR-0041 the command executor and node-agent, see docs/adr). The extraction boundary is described\nin docs/BOUNDARY.md.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">What it does</h2></div>\n<p dir=\"auto\">It observes the cluster (pods, nodes, events), the nodes (disks, processor, memory, processes via\nthe privileged node-agent), the logs (Loki) and the traces (Tempo, optional). The deterministic\nRoot Cause Analysis (RCA) pipeline normalizes logs, aggregates facts in a single pass, runs a\ncatalog of detectors, computes confidence and assembles a verdict with an evidence registry in\nwhich every assertion rests on a verbatim quote from a log line. A lightweight trained SetFit\nclassifier routes requests and is further trained on the hard cases escalated to the large model\n(active learning). Incidents are stored permanently with an explicit lifecycle. The chat agent\nunderstands an arbitrary request, inspects and repairs on its own, and explains every step.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Components</h2></div>\n<p dir=\"auto\">The product is four images plus an optional observability stack.</p>\n<p dir=\"auto\"><code>services/node-agent</code> is a privileged DaemonSet that executes commands on node hosts through\nnsenter strictly as an argument list without a shell, is closed off by a token, and is not\npublished externally. It gives the agent root on the nodes for disk cleanup, process inspection\nand memory inspection.</p>\n<p dir=\"auto\"><code>services/agent-panel</code> is a FastAPI panel: the chat interface, the agentic tool-use loop\n(agent_exec), the deterministic policy classifier (policy), the anti-looping guards (guards), the\nincident center (incidents), the cluster client (k8s), the status summaries (status), and the\nalert catalog and autopilot (alerts, autopilot). Clients of external systems are separated into\nllm.py and rca_client.py, and the application actions of the target application into the optional\napp_adapter.py.</p>\n<p dir=\"auto\"><code>services/rca</code> is the deterministic log-analysis service: normalization, aggregator, detectors,\nscoring, verdict, and the routing cascade with active learning.</p>\n<p dir=\"auto\"><code>services/rca-trainer</code> is a CronJob that further trains the SetFit classifier on accumulated\nexamples and uploads the model to object storage.</p>\n<p dir=\"auto\">The observability stack (Loki, Alloy, Tempo, OpenTelemetry Collector, Grafana) in deploy/k8s is\noptional: if you already have Loki and Grafana, connect the product to them rather than deploying\nyour own.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">What it connects to</h2></div>\n<p dir=\"auto\">Kubernetes (in-cluster service account or kubeconfig), a Loki log store (query_range), a language\nmodel over a compatible protocol (vLLM, Ollama or another proxy that returns text on\nPOST /completion), optionally Tempo and OpenTelemetry for traces, and object storage for the\ntrained model. Everything is set through environment variables, see .env.example.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Autonomy model and safety</h2></div>\n<p dir=\"auto\">By default the agent runs in a dry run: it observes and escalates but does not act until\nAGENT_AUTONOMOUS is enabled. In autonomous mode, reads and safe repairs (restarting services from\nthe allowlist, cleaning up a node, returning tasks to the queue) run immediately, while finance\nand destructive actions (deleting data, dropping tables, tearing down volumes) always require\noperator confirmation. The class of every command is decided by the deterministic classifier in\npolicy.py outside the model, so the model cannot bypass confirmation, and an unknown mutating\ncommand is treated as dangerous. Guards limit the rate of actions, impose cooldowns, trip a\ncircuit breaker after a streak of failures, and an oscillation detector blocks cross pairs. Every\nexecution is written to the audit trail. There is a manual mode in which the agent gathers facts\nand proposes options, and the operator picks one or supplies their own command.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Deployment</h2></div>\n<p dir=\"auto\">Build and publish the images (set REGISTRY):</p>\n<div class=\"snippet-clipboard-content notranslate position-relative overflow-auto\" data-snippet-clipboard-copy-content=\"REGISTRY=registry.example.com:5000 deploy/build.sh\"><pre lang=\"bash\" class=\"notranslate\"><code>REGISTRY=registry.example.com:5000 deploy/build.sh\n</code></pre></div>\n<p dir=\"auto\">In deploy/k8s/*.yaml replace the REGISTRY_PLACEHOLDER placeholder with your registry, and check\nthe namespace, the storage class and the node-role label against your cluster (the manifests were\ncarried over from the original platform and need review). Create the panel and node-agent secrets:</p>\n<div class=\"snippet-clipboard-content notranslate position-relative overflow-auto\" data-snippet-clipboard-copy-content=\"kubectl -n aegil create secret generic panel-secrets \\\n  --from-literal=PANEL_OPERATORS=&quot;admin:$(openssl rand -hex 24)&quot;\nTOK=$(openssl rand -hex 24)\nkubectl -n aegil create secret generic nodeagent-secrets --from-literal=NODEAGENT_TOKEN=&quot;$TOK&quot;\nkubectl -n aegil patch secret panel-secrets --type merge \\\n  -p &quot;{\\&quot;stringData\\&quot;:{\\&quot;NODEAGENT_TOKEN\\&quot;:\\&quot;$TOK\\&quot;}}&quot;\nkubectl apply -f deploy/k8s/\"><pre lang=\"bash\" class=\"notranslate\"><code>kubectl -n aegil create secret generic panel-secrets \\\n  --from-literal=PANEL_OPERATORS=\"admin:$(openssl rand -hex 24)\"\nTOK=$(openssl rand -hex 24)\nkubectl -n aegil create secret generic nodeagent-secrets --from-literal=NODEAGENT_TOKEN=\"$TOK\"\nkubectl -n aegil patch secret panel-secrets --type merge \\\n  -p \"{\\\"stringData\\\":{\\\"NODEAGENT_TOKEN\\\":\\\"$TOK\\\"}}\"\nkubectl apply -f deploy/k8s/\n</code></pre></div>\n<p dir=\"auto\">The panel is not exposed externally. Access it through a tunnel:</p>\n<div class=\"snippet-clipboard-content notranslate position-relative overflow-auto\" data-snippet-clipboard-copy-content=\"kubectl -n aegil port-forward svc/agent-panel 9109:9109\"><pre lang=\"bash\" class=\"notranslate\"><code>kubectl -n aegil port-forward svc/agent-panel 9109:9109\n</code></pre></div>\n<p dir=\"auto\">and open <a href=\"http://127.0.0.1:9109\" rel=\"nofollow\">http://127.0.0.1:9109</a> in a browser, logging in with an operator token.</p>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Tests</h2></div>\n<p dir=\"auto\">All components are covered by tests that need no network and no external dependencies:</p>\n<div class=\"snippet-clipboard-content notranslate position-relative overflow-auto\" data-snippet-clipboard-copy-content=\"cd services/agent-panel &amp;&amp; for t in test_*.py; do python3 &quot;$t&quot;; done\ncd ../rca &amp;&amp; for t in test_*.py; do python3 &quot;$t&quot;; done\ncd ../node-agent &amp;&amp; python3 test_node_agent.py\ncd ../rca-trainer &amp;&amp; for t in test_*.py; do python3 &quot;$t&quot;; done\"><pre lang=\"bash\" class=\"notranslate\"><code>cd services/agent-panel &amp;&amp; for t in test_*.py; do python3 \"$t\"; done\ncd ../rca &amp;&amp; for t in test_*.py; do python3 \"$t\"; done\ncd ../node-agent &amp;&amp; python3 test_node_agent.py\ncd ../rca-trainer &amp;&amp; for t in test_*.py; do python3 \"$t\"; done\n</code></pre></div>\n<div class=\"markdown-heading\" dir=\"auto\"><h2 class=\"heading-element\" dir=\"auto\">Status</h2></div>\n<p dir=\"auto\">Version 0.1.0, extraction from the original platform. The core (observation, RCA, agent,\nnode-agent) works and is covered by tests. Still to be finished for a clean product: full\nparameterization of detectors and alert thresholds, review of the carried-over manifests against a\nspecific cluster, a Helm chart, and documentation of the application-adapter contract.</p>\n</article></div>",
   "recentIssues": [],
   "contributorCount": 1,
   "punchCard": [
@@ -1389,10 +1394,6 @@
   "latestRelease": null,
   "commitActivity": [
     {
-      "week": "2025-12-28",
-      "commits": 0
-    },
-    {
       "week": "2026-01-04",
       "commits": 0
     },
@@ -1595,37 +1596,13 @@
     {
       "week": "2026-12-20",
       "commits": 0
+    },
+    {
+      "week": "2026-12-27",
+      "commits": 0
     }
   ],
   "contributionDays": [
-    {
-      "date": "2025-12-28",
-      "count": 0
-    },
-    {
-      "date": "2025-12-29",
-      "count": 0
-    },
-    {
-      "date": "2025-12-30",
-      "count": 0
-    },
-    {
-      "date": "2025-12-31",
-      "count": 0
-    },
-    {
-      "date": "2026-01-01",
-      "count": 0
-    },
-    {
-      "date": "2026-01-02",
-      "count": 0
-    },
-    {
-      "date": "2026-01-03",
-      "count": 0
-    },
     {
       "date": "2026-01-04",
       "count": 0
@@ -3053,10 +3030,38 @@
     {
       "date": "2026-12-26",
       "count": 0
+    },
+    {
+      "date": "2026-12-27",
+      "count": 0
+    },
+    {
+      "date": "2026-12-28",
+      "count": 0
+    },
+    {
+      "date": "2026-12-29",
+      "count": 0
+    },
+    {
+      "date": "2026-12-30",
+      "count": 0
+    },
+    {
+      "date": "2026-12-31",
+      "count": 0
+    },
+    {
+      "date": "2027-01-01",
+      "count": 0
+    },
+    {
+      "date": "2027-01-02",
+      "count": 0
     }
   ],
   "factsVersion": 3,
-  "factsUpdatedAt": "2026-12-25T10:55:13.086Z",
+  "factsUpdatedAt": "2027-01-01T14:00:10.776Z",
   "aiSummary": {
     "oneLiner": "Autonomous Site Reliability Engineering agent for Kubernetes clusters that diagnoses problems via factual log data.",
     "whatItDoes": "Aegil acts as an autonomous Site Reliability Engineering agent for Kubernetes clusters. It connects directly to the cluster and existing logging and monitoring systems. The agent independently observes the system state and diagnoses problems based on factual log data rather than probabilistic guessing. Operators interact with it using natural language through a conversational chat interface. It can then remediate infrastructure issues by executing real cluster and node-level commands.",
@@ -3227,6 +3232,11 @@
     },
     {
       "week": "2026-12-20",
+      "additions": 0,
+      "deletions": 0
+    },
+    {
+      "week": "2026-12-27",
       "additions": 0,
       "deletions": 0
     }
